@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { sameOriginJson } from "@/lib/api";
 import type { WorkspaceRow } from "./types";
@@ -28,13 +28,22 @@ export function ConnectWhatsAppModal({ workspace, onClose, onConnected }: Props)
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  if (!workspace) return null;
-
-  const handleClose = () => {
+  const handleClose = useCallback(() => {
     setAccessToken("");
     setError(null);
     onClose();
-  };
+  }, [onClose]);
+
+  useEffect(() => {
+    if (!workspace) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") handleClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [workspace, handleClose]);
+
+  if (!workspace) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -84,7 +93,7 @@ export function ConnectWhatsAppModal({ workspace, onClose, onConnected }: Props)
       onClick={handleClose}
     >
       <div
-        className="w-full max-w-lg rounded-lg border border-border bg-card text-foreground shadow-xl max-h-[90vh] overflow-y-auto"
+        className="w-full max-w-lg rounded-xl border border-border bg-card text-foreground shadow-2xl max-h-[90vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-border px-5 py-4">

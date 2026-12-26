@@ -194,12 +194,12 @@ export function Sidebar() {
 
         <div className="space-y-2 border-t border-border pt-4">
           {userEmail && (
-            <div className="px-3 pb-1">
+            <div className="rounded-md border border-border/70 bg-card/60 px-3 py-2">
               <p className="text-[11px] text-muted-foreground truncate" title={userEmail}>
                 {userEmail}
               </p>
               {isAdmin && (
-                <p className="text-[10px] font-medium text-foreground">Administrator</p>
+                <p className="text-[10px] font-medium text-foreground mt-0.5">Administrator</p>
               )}
             </div>
           )}

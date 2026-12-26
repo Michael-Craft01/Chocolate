@@ -41,12 +41,6 @@ const MONTHS = [
   "December",
 ];
 
-function getApiPath(path: string): string {
-  const configured = process.env.NEXT_PUBLIC_API_BASE_URL?.trim();
-  const base = configured && configured.startsWith("http") ? configured.replace(/\/+$/, "") : "";
-  return `${base}${path.startsWith("/") ? path : `/${path}`}`;
-}
-
 export default function QrVipOptInPage() {
   const params = useParams<{ code: string }>();
   const code = typeof params?.code === "string" ? params.code : "";
@@ -63,6 +57,7 @@ export default function QrVipOptInPage() {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [result, setResult] = useState<OptInResult | null>(null);
+  const [copiedCode, setCopiedCode] = useState(false);
 
   useEffect(() => {
     if (!code) {
@@ -74,7 +69,9 @@ export default function QrVipOptInPage() {
     let active = true;
     const loadCard = async () => {
       try {
-        const res = await fetch(getApiPath(`/api/public/qr/${encodeURIComponent(code)}`));
+        const res = await fetch(`/api/public/qr/${encodeURIComponent(code)}`, {
+          cache: "no-store",
+        });
         const data = await res.json();
         if (!res.ok) {
           if (active) setLoadError(data?.error || "This card is no longer active.");
@@ -105,9 +102,10 @@ export default function QrVipOptInPage() {
 
     setSubmitting(true);
     try {
-      const res = await fetch(getApiPath(`/api/public/qr/${encodeURIComponent(code)}/opt-in`), {
+      const res = await fetch(`/api/public/qr/${encodeURIComponent(code)}/opt-in`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        cache: "no-store",
         body: JSON.stringify({
           firstName: firstName.trim(),
           phone: phone.trim(),
@@ -128,6 +126,17 @@ export default function QrVipOptInPage() {
     }
   };
 
+  const handleCopyCode = async () => {
+    if (!result?.voucherCode) return;
+    try {
+      await navigator.clipboard.writeText(result.voucherCode);
+      setCopiedCode(true);
+      setTimeout(() => setCopiedCode(false), 1800);
+    } catch {
+      // Clipboard API unavailable
+    }
+  };
+
   if (loading) {
     return (
       <main className="min-h-screen flex items-center justify-center bg-[var(--background)] text-[var(--foreground)] p-6">
@@ -139,8 +148,8 @@ export default function QrVipOptInPage() {
   if (loadError || !card) {
     return (
       <main className="min-h-screen flex items-center justify-center bg-[var(--background)] text-[var(--foreground)] p-6">
-        <div className="w-full max-w-md border border-[var(--border)] rounded-lg bg-[var(--card)] p-6 text-center space-y-2">
-          <h1 className="text-lg font-semibold">Offer Unavailable</h1>
+        <div className="w-full max-w-md border border-[var(--border)] rounded-xl bg-[var(--card)] shadow-sm p-7 text-center space-y-2">
+          <h1 className="text-lg font-semibold tracking-tight">Offer Unavailable</h1>
           <p className="text-sm text-[var(--muted-foreground)]">{loadError || "This card is not active."}</p>
         </div>
       </main>
@@ -150,10 +159,12 @@ export default function QrVipOptInPage() {
   if (result) {
     return (
       <main className="min-h-screen flex items-center justify-center bg-[var(--background)] text-[var(--foreground)] p-4">
-        <div className="w-full max-w-md border border-[var(--border)] rounded-lg bg-[var(--card)] p-6 space-y-5">
-          <div className="space-y-1 text-center">
-            <p className="text-xs uppercase tracking-wider text-[var(--muted-foreground)]">{result.workspaceName}</p>
-            <h1 className="text-2xl font-semibold">Welcome, {result.firstName}</h1>
+        <div className="w-full max-w-md border border-[var(--border)] rounded-xl bg-[var(--card)] shadow-sm p-7 space-y-6">
+          <div className="space-y-1.5 text-center">
+            <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--muted-foreground)]">
+              {result.workspaceName}
+            </p>
+            <h1 className="text-2xl font-semibold tracking-tight">Welcome, {result.firstName}</h1>
             <p className="text-sm text-[var(--muted-foreground)]">
               {result.alreadyIssued
                 ? "Your active VIP voucher code is below."
@@ -161,24 +172,37 @@ export default function QrVipOptInPage() {
             </p>
           </div>
 
-          <div className="border border-[var(--border)] rounded-md bg-[var(--secondary)] p-5 text-center space-y-1">
-            <p className="text-xs uppercase tracking-wider text-[var(--muted-foreground)]">Voucher Code</p>
-            <p className="text-3xl font-mono font-bold tracking-widest select-all">{result.voucherCode}</p>
-            <p className="text-sm font-medium pt-1">{result.perkTitle}</p>
+          <div className="border border-[var(--border)] rounded-lg bg-[var(--secondary)] p-5 text-center space-y-3">
+            <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--muted-foreground)]">
+              Voucher Code
+            </p>
+            <p className="text-3xl font-mono font-bold tracking-widest tabular-nums select-all">
+              {result.voucherCode}
+            </p>
+            <p className="text-sm font-medium">{result.perkTitle}</p>
+            <button
+              type="button"
+              onClick={handleCopyCode}
+              className="inline-flex h-9 items-center justify-center rounded-md border border-[var(--border)] bg-[var(--background)] px-4 text-xs font-medium hover:bg-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]/40 transition-colors cursor-pointer"
+            >
+              {copiedCode ? "Copied" : "Copy Code"}
+            </button>
           </div>
 
           {result.welcomeQueued && (
-            <p className="text-xs text-center text-[var(--muted-foreground)]">
+            <p className="text-xs text-center text-[var(--muted-foreground)] leading-relaxed">
               We have also queued a confirmation to your WhatsApp. Reply STOP anytime to opt out.
             </p>
           )}
 
           {result.termsText && (
-            <p className="text-xs text-[var(--muted-foreground)] text-center">{result.termsText}</p>
+            <p className="text-xs text-[var(--muted-foreground)] text-center leading-relaxed">
+              {result.termsText}
+            </p>
           )}
 
           {result.googleReviewUrl && (
-            <div className="border-t border-[var(--border)] pt-4 space-y-2 text-center">
+            <div className="border-t border-[var(--border)] pt-5 space-y-2.5 text-center">
               <p className="text-sm text-[var(--muted-foreground)]">
                 Enjoyed your experience? Share an honest Google review.
               </p>
@@ -186,7 +210,7 @@ export default function QrVipOptInPage() {
                 href={result.googleReviewUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex w-full items-center justify-center rounded-md bg-[var(--primary)] text-[var(--primary-foreground)] px-4 py-2.5 text-sm font-medium hover:opacity-90 transition-opacity"
+                className="inline-flex h-11 w-full items-center justify-center rounded-md bg-[var(--primary)] text-[var(--primary-foreground)] px-4 text-sm font-medium hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]/40 transition-opacity"
               >
                 Leave a Google Review
               </a>
@@ -199,18 +223,20 @@ export default function QrVipOptInPage() {
 
   return (
     <main className="min-h-screen flex items-center justify-center bg-[var(--background)] text-[var(--foreground)] p-4">
-      <div className="w-full max-w-md border border-[var(--border)] rounded-lg bg-[var(--card)] p-6 space-y-5">
+      <div className="w-full max-w-md border border-[var(--border)] rounded-xl bg-[var(--card)] shadow-sm p-7 space-y-6">
         <div className="space-y-1.5">
-          <p className="text-xs uppercase tracking-wider text-[var(--muted-foreground)]">{card.workspaceName}</p>
-          <h1 className="text-2xl font-semibold">{card.perkTitle}</h1>
+          <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--muted-foreground)]">
+            {card.workspaceName}
+          </p>
+          <h1 className="text-2xl font-semibold tracking-tight">{card.perkTitle}</h1>
           {card.perkDescription && (
-            <p className="text-sm text-[var(--muted-foreground)]">{card.perkDescription}</p>
+            <p className="text-sm text-[var(--muted-foreground)] leading-relaxed">{card.perkDescription}</p>
           )}
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-1.5">
-            <label htmlFor="firstName" className="text-sm font-medium block">
+            <label htmlFor="firstName" className="text-xs font-medium text-[var(--muted-foreground)] block">
               First Name
             </label>
             <input
@@ -221,12 +247,12 @@ export default function QrVipOptInPage() {
               value={firstName}
               onChange={(e) => setFirstName(e.target.value)}
               placeholder="e.g. Rudo"
-              className="w-full rounded-md border border-[var(--input)] bg-[var(--background)] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--ring)]"
+              className="w-full h-11 rounded-md border border-[var(--input)] bg-[var(--background)] px-3.5 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--ring)]/40"
             />
           </div>
 
           <div className="space-y-1.5">
-            <label htmlFor="phone" className="text-sm font-medium block">
+            <label htmlFor="phone" className="text-xs font-medium text-[var(--muted-foreground)] block">
               WhatsApp Number
             </label>
             <input
@@ -237,19 +263,19 @@ export default function QrVipOptInPage() {
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               placeholder="e.g. 077 123 4567"
-              className="w-full rounded-md border border-[var(--input)] bg-[var(--background)] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--ring)]"
+              className="w-full h-11 rounded-md border border-[var(--input)] bg-[var(--background)] px-3.5 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-[var(--ring)]/40"
             />
           </div>
 
           <div className="space-y-1.5">
-            <label htmlFor="birthdayMonth" className="text-sm font-medium block">
-              Birthday Month <span className="text-[var(--muted-foreground)] font-normal">(optional)</span>
+            <label htmlFor="birthdayMonth" className="text-xs font-medium text-[var(--muted-foreground)] block">
+              Birthday Month <span className="font-normal opacity-80">(optional)</span>
             </label>
             <select
               id="birthdayMonth"
               value={birthdayMonth}
               onChange={(e) => setBirthdayMonth(e.target.value)}
-              className="w-full rounded-md border border-[var(--input)] bg-[var(--background)] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--ring)]"
+              className="w-full h-11 rounded-md border border-[var(--input)] bg-[var(--background)] px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--ring)]/40"
             >
               <option value="">Prefer not to say</option>
               {MONTHS.map((name, idx) => (
@@ -260,7 +286,7 @@ export default function QrVipOptInPage() {
             </select>
           </div>
 
-          <label className="flex items-start gap-2.5 text-xs text-[var(--muted-foreground)] leading-relaxed cursor-pointer">
+          <label className="flex items-start gap-2.5 text-xs text-[var(--muted-foreground)] leading-relaxed cursor-pointer pt-1">
             <input
               type="checkbox"
               checked={consentAccepted}
@@ -275,7 +301,7 @@ export default function QrVipOptInPage() {
           </label>
 
           {submitError && (
-            <p className="text-xs text-red-500 border border-red-500/30 rounded-md p-2.5 bg-red-500/10">
+            <p className="text-xs text-red-500 border border-red-500/30 rounded-md p-3 bg-red-500/10">
               {submitError}
             </p>
           )}
@@ -283,23 +309,23 @@ export default function QrVipOptInPage() {
           <button
             type="submit"
             disabled={submitting}
-            className="w-full rounded-md bg-[var(--primary)] text-[var(--primary-foreground)] px-4 py-2.5 text-sm font-medium hover:opacity-90 disabled:opacity-50 transition-opacity"
+            className="w-full h-11 rounded-md bg-[var(--primary)] text-[var(--primary-foreground)] px-4 text-sm font-medium hover:opacity-90 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]/40 transition-opacity cursor-pointer"
           >
             {submitting ? "Generating Voucher..." : "Claim VIP Perk"}
           </button>
         </form>
 
         {card.termsText && (
-          <p className="text-xs text-[var(--muted-foreground)] text-center">{card.termsText}</p>
+          <p className="text-xs text-[var(--muted-foreground)] text-center leading-relaxed">{card.termsText}</p>
         )}
 
         {card.googleReviewUrl && (
-          <div className="border-t border-[var(--border)] pt-3 text-center">
+          <div className="border-t border-[var(--border)] pt-4 text-center">
             <a
               href={card.googleReviewUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="text-xs underline text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+              className="text-xs underline underline-offset-4 text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors"
             >
               Just want to leave an honest Google review?
             </a>

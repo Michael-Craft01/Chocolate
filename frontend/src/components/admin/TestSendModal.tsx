@@ -44,12 +44,16 @@ export function TestSendModal({ workspaceId, account, onClose, onSent }: Props) 
   }, [workspaceId, account]);
 
   useEffect(() => {
-    if (workspaceId && account) {
-      setResult(null);
-      setError(null);
-      loadTemplates();
-    }
-  }, [workspaceId, account, loadTemplates]);
+    if (!workspaceId || !account) return;
+    setResult(null);
+    setError(null);
+    loadTemplates();
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [workspaceId, account, loadTemplates, onClose]);
 
   if (!workspaceId || !account) return null;
 
@@ -123,7 +127,7 @@ export function TestSendModal({ workspaceId, account, onClose, onSent }: Props) 
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg rounded-lg border border-border bg-card text-foreground shadow-xl max-h-[90vh] overflow-y-auto"
+        className="w-full max-w-lg rounded-xl border border-border bg-card text-foreground shadow-2xl max-h-[90vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-border px-5 py-4">
@@ -154,7 +158,7 @@ export function TestSendModal({ workspaceId, account, onClose, onSent }: Props) 
           )}
 
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-muted-foreground">
+            <span className="text-xs font-medium text-muted-foreground tabular-nums">
               {loadingTemplates ? "Loading templates..." : `${templates.length} template(s) synced`}
             </span>
             <button

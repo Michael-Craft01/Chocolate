@@ -86,7 +86,7 @@ export default function DashboardPage() {
               <span className="text-xs font-medium text-muted-foreground">Total Leads</span>
               <Target className="h-4 w-4 text-muted-foreground" />
             </div>
-            <p className="text-2xl font-bold tracking-tight text-foreground">{totalLeads}</p>
+            <p className="text-2xl font-bold tracking-tight tabular-nums text-foreground">{totalLeads}</p>
             <p className="text-xs text-muted-foreground">Discovered prospects</p>
           </div>
 
@@ -95,7 +95,7 @@ export default function DashboardPage() {
               <span className="text-xs font-medium text-muted-foreground">Leads Today</span>
               <TrendingUp className="h-4 w-4 text-muted-foreground" />
             </div>
-            <p className="text-2xl font-bold tracking-tight text-foreground">{leadsToday}</p>
+            <p className="text-2xl font-bold tracking-tight tabular-nums text-foreground">{leadsToday}</p>
             <p className="text-xs text-muted-foreground">Harvested in last 24h</p>
           </div>
 
@@ -104,7 +104,7 @@ export default function DashboardPage() {
               <span className="text-xs font-medium text-muted-foreground">Active Campaigns</span>
               <Layers className="h-4 w-4 text-muted-foreground" />
             </div>
-            <p className="text-2xl font-bold tracking-tight text-foreground">{activeCampaigns}</p>
+            <p className="text-2xl font-bold tracking-tight tabular-nums text-foreground">{activeCampaigns}</p>
             <p className="text-xs text-muted-foreground">Targeting active sectors</p>
           </div>
 

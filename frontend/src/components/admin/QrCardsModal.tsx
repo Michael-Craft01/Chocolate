@@ -40,13 +40,17 @@ export function QrCardsModal({ workspace, onClose, onChanged }: Props) {
   }, [workspace]);
 
   useEffect(() => {
-    if (workspace) {
-      setPerkTitle(workspace.defaultPerkTitle || "");
-      setNotice(null);
-      setError(null);
-      loadCards();
-    }
-  }, [workspace, loadCards]);
+    if (!workspace) return;
+    setPerkTitle(workspace.defaultPerkTitle || "");
+    setNotice(null);
+    setError(null);
+    loadCards();
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [workspace, loadCards, onClose]);
 
   if (!workspace) return null;
 
@@ -113,7 +117,7 @@ export function QrCardsModal({ workspace, onClose, onChanged }: Props) {
       onClick={onClose}
     >
       <div
-        className="w-full max-w-2xl rounded-lg border border-border bg-card text-foreground shadow-xl max-h-[90vh] overflow-y-auto"
+        className="w-full max-w-2xl rounded-xl border border-border bg-card text-foreground shadow-2xl max-h-[90vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-border px-5 py-4">
@@ -188,7 +192,7 @@ export function QrCardsModal({ workspace, onClose, onChanged }: Props) {
                     <div className="min-w-0">
                       <p className="font-medium text-foreground">{card.label} — {card.perkTitle}</p>
                       <p className="text-muted-foreground font-mono truncate">{card.publicUrl}</p>
-                      <p className="text-muted-foreground mt-0.5">
+                      <p className="text-muted-foreground mt-0.5 tabular-nums">
                         Scans: {card.scanCount} · Subscribers: {card._count.subscribers} · Vouchers: {card._count.vouchers}
                       </p>
                     </div>

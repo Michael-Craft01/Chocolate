@@ -44,11 +44,15 @@ export function WorkspaceOnboardingModal({
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (open) {
-      setOwnerId((prev) => prev || defaultOwnerId);
-      setError(null);
-    }
-  }, [open, defaultOwnerId]);
+    if (!open) return;
+    setOwnerId((prev) => prev || defaultOwnerId);
+    setError(null);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, defaultOwnerId, onClose]);
 
   if (!open) return null;
 
@@ -97,7 +101,7 @@ export function WorkspaceOnboardingModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg rounded-lg border border-border bg-card text-foreground shadow-xl max-h-[90vh] overflow-y-auto"
+        className="w-full max-w-lg rounded-xl border border-border bg-card text-foreground shadow-2xl max-h-[90vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-border px-5 py-4">

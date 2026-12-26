@@ -17,6 +17,15 @@ import type {
 
 type AuthState = "loading" | "authorized" | "unauthenticated" | "forbidden" | "error";
 
+const STATUS_PILL_CLASSES: Record<string, string> = {
+  CONNECTED: "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
+  PENDING_SETUP: "border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400",
+  RESTRICTED: "border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400",
+  DISCONNECTED: "border-border bg-muted text-muted-foreground",
+};
+
+const FOCUS_RING = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40";
+
 export default function AdminPanelPage() {
   const [authState, setAuthState] = useState<AuthState>("loading");
   const [currentUser, setCurrentUser] = useState<CurrentUserInfo | null>(null);
@@ -30,6 +39,7 @@ export default function AdminPanelPage() {
   const [savingAccountId, setSavingAccountId] = useState<string | null>(null);
   const [showAuditLog, setShowAuditLog] = useState(false);
   const [copiedSql, setCopiedSql] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
 
   // Modal state
   const [createWorkspaceOpen, setCreateWorkspaceOpen] = useState(false);
@@ -195,6 +205,18 @@ export default function AdminPanelPage() {
     }
   };
 
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const filteredWorkspaces = normalizedQuery
+    ? workspaces.filter((ws) => {
+        if (ws.name.toLowerCase().includes(normalizedQuery)) return true;
+        if (ws.slug.toLowerCase().includes(normalizedQuery)) return true;
+        if (ws.owner.email?.toLowerCase().includes(normalizedQuery)) return true;
+        return ws.whatsappAccounts.some((acc) =>
+          acc.displayPhoneNumber.toLowerCase().includes(normalizedQuery)
+        );
+      })
+    : workspaces;
+
   return (
     <div className="space-y-8 font-sans">
       <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-5">
@@ -211,7 +233,7 @@ export default function AdminPanelPage() {
               type="button"
               onClick={loadData}
               disabled={loading}
-              className="h-9 px-3 rounded-md border border-border bg-background hover:bg-muted text-xs font-medium text-foreground flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
+              className={`h-9 px-3 rounded-md border border-border bg-background hover:bg-muted text-xs font-medium text-foreground flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50 ${FOCUS_RING}`}
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
               <span>Refresh</span>
@@ -219,7 +241,7 @@ export default function AdminPanelPage() {
             <button
               type="button"
               onClick={() => setCreateWorkspaceOpen(true)}
-              className="h-9 px-3 rounded-md border border-border bg-background hover:bg-muted text-xs font-medium text-foreground transition-colors cursor-pointer"
+              className={`h-9 px-3 rounded-md border border-border bg-background hover:bg-muted text-xs font-medium text-foreground transition-colors cursor-pointer ${FOCUS_RING}`}
             >
               New Workspace
             </button>
@@ -227,7 +249,7 @@ export default function AdminPanelPage() {
               type="button"
               onClick={triggerManualTick}
               disabled={runningTick}
-              className="h-9 px-3 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-medium transition-colors cursor-pointer disabled:opacity-50"
+              className={`h-9 px-3 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-medium transition-colors cursor-pointer disabled:opacity-50 ${FOCUS_RING}`}
             >
               {runningTick ? "Running Tick..." : "Run Dispatch Tick"}
             </button>
@@ -325,19 +347,19 @@ export default function AdminPanelPage() {
             <section className="grid grid-cols-2 md:grid-cols-4 gap-4">
               <div className="rounded-lg border border-border bg-card p-5 space-y-1">
                 <p className="text-xs font-medium text-muted-foreground">Queued</p>
-                <p className="text-2xl font-bold tracking-tight">{health.queue.queuedCount}</p>
+                <p className="text-2xl font-bold tracking-tight tabular-nums">{health.queue.queuedCount}</p>
               </div>
               <div className="rounded-lg border border-border bg-card p-5 space-y-1">
                 <p className="text-xs font-medium text-muted-foreground">Sending Now</p>
-                <p className="text-2xl font-bold tracking-tight">{health.queue.sendingCount}</p>
+                <p className="text-2xl font-bold tracking-tight tabular-nums">{health.queue.sendingCount}</p>
               </div>
               <div className="rounded-lg border border-border bg-card p-5 space-y-1">
                 <p className="text-xs font-medium text-muted-foreground">Sent (24h)</p>
-                <p className="text-2xl font-bold tracking-tight">{health.queue.sentLast24h}</p>
+                <p className="text-2xl font-bold tracking-tight tabular-nums">{health.queue.sentLast24h}</p>
               </div>
               <div className="rounded-lg border border-border bg-card p-5 space-y-1">
                 <p className="text-xs font-medium text-muted-foreground">Failed (24h)</p>
-                <p className="text-2xl font-bold tracking-tight">{health.queue.failedLast24h}</p>
+                <p className="text-2xl font-bold tracking-tight tabular-nums">{health.queue.failedLast24h}</p>
               </div>
             </section>
           )}
@@ -379,21 +401,40 @@ export default function AdminPanelPage() {
               </button>
             </section>
           ) : (
-            <section className="space-y-6">
-              {workspaces.map((ws) => (
+            <section className="space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Filter by workspace, slug, owner email, or phone..."
+                  aria-label="Filter workspaces"
+                  className={`h-9 w-full sm:max-w-sm rounded-md border border-input bg-card px-3 text-xs text-foreground placeholder:text-muted-foreground ${FOCUS_RING}`}
+                />
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  {filteredWorkspaces.length} of {workspaces.length} workspace(s)
+                </span>
+              </div>
+
+              {filteredWorkspaces.length === 0 ? (
+                <div className="rounded-lg border border-border bg-card p-8 text-center text-xs text-muted-foreground">
+                  No workspaces match &ldquo;{searchQuery.trim()}&rdquo;.
+                </div>
+              ) : (
+                filteredWorkspaces.map((ws) => (
                 <div
                   key={ws.id}
-                  className="rounded-lg border border-border bg-card p-5 space-y-4"
+                  className="rounded-xl border border-border bg-card p-5 sm:p-6 space-y-5 transition-colors hover:border-border/80"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <h2 className="text-base font-semibold">
+                      <h2 className="text-base font-semibold tracking-tight">
                         {ws.name}{" "}
                         <span className="text-xs font-normal font-mono text-muted-foreground">
                           ({ws.slug})
                         </span>
                       </h2>
-                      <p className="text-xs text-muted-foreground mt-0.5">
+                      <p className="text-xs text-muted-foreground mt-0.5 tabular-nums">
                         Owner: {ws.owner.email || ws.owner.id} · TZ: {ws.timezone} · Campaigns:{" "}
                         {ws._count.campaigns} · Cards: {ws._count.qrCodes} · Subscribers:{" "}
                         {ws._count.subscribers} · Vouchers: {ws._count.vouchers}
@@ -403,14 +444,14 @@ export default function AdminPanelPage() {
                       <button
                         type="button"
                         onClick={() => setQrWorkspace(ws)}
-                        className="h-8 px-3 rounded-md border border-border bg-background hover:bg-accent text-xs font-medium cursor-pointer"
+                        className={`h-8 px-3 rounded-md border border-border bg-background hover:bg-accent text-xs font-medium cursor-pointer ${FOCUS_RING}`}
                       >
                         NFC / QR Cards
                       </button>
                       <button
                         type="button"
                         onClick={() => setConnectWorkspace(ws)}
-                        className="h-8 px-3 rounded-md border border-border bg-background hover:bg-accent text-xs font-medium cursor-pointer"
+                        className={`h-8 px-3 rounded-md border border-border bg-background hover:bg-accent text-xs font-medium cursor-pointer ${FOCUS_RING}`}
                       >
                         Connect Number
                       </button>
@@ -418,7 +459,7 @@ export default function AdminPanelPage() {
                         type="button"
                         onClick={() => updateWorkspaceLimits(ws)}
                         disabled={savingWorkspaceId === ws.id}
-                        className="h-8 px-3 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-medium disabled:opacity-50 cursor-pointer"
+                        className={`h-8 px-3 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-medium disabled:opacity-50 cursor-pointer ${FOCUS_RING}`}
                       >
                         {savingWorkspaceId === ws.id ? "Saving..." : "Save Limits"}
                       </button>
@@ -494,26 +535,38 @@ export default function AdminPanelPage() {
                         No WhatsApp number connected yet. Click Connect Number to add a Meta Cloud API test or client number.
                       </p>
                     ) : (
-                      ws.whatsappAccounts.map((acc) => (
+                      ws.whatsappAccounts.map((acc) => {
+                        const capPercent = Math.min(
+                          100,
+                          Math.round((acc.sentToday / Math.max(1, acc.dailySendCap)) * 100)
+                        );
+                        const pillClass =
+                          STATUS_PILL_CLASSES[acc.status] || STATUS_PILL_CLASSES.DISCONNECTED;
+                        return (
                         <div
                           key={acc.id}
-                          className="rounded-md border border-border bg-muted/30 p-3.5 space-y-3"
+                          className="rounded-lg border border-border bg-muted/30 p-4 space-y-3"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                            <div className="min-w-0">
+                            <div className="min-w-0 flex flex-wrap items-center gap-2">
                               <span className="font-semibold font-mono">
                                 {acc.displayPhoneNumber}
-                              </span>{" "}
-                              <span className="text-muted-foreground">
-                                ({acc.purpose} · {acc.connectionType} · Today: {acc.sentToday}/
-                                {acc.dailySendCap} · Queued: {acc.queuedCount})
+                              </span>
+                              <span
+                                className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-medium tracking-wide ${pillClass}`}
+                              >
+                                {acc.status}
+                              </span>
+                              <span className="text-muted-foreground tabular-nums">
+                                {acc.purpose} · {acc.connectionType} · Today: {acc.sentToday}/
+                                {acc.dailySendCap} · Queued: {acc.queuedCount}
                               </span>
                             </div>
                             <div className="flex items-center gap-2">
                               <button
                                 type="button"
                                 onClick={() => setTestSendTarget({ workspaceId: ws.id, account: acc })}
-                                className="h-7 px-2.5 rounded border border-border bg-background hover:bg-accent text-xs font-medium cursor-pointer"
+                                className={`h-7 px-2.5 rounded border border-border bg-background hover:bg-accent text-xs font-medium cursor-pointer ${FOCUS_RING}`}
                               >
                                 Templates &amp; Test Send
                               </button>
@@ -521,11 +574,21 @@ export default function AdminPanelPage() {
                                 type="button"
                                 onClick={() => updateAccountPacing(acc)}
                                 disabled={savingAccountId === acc.id}
-                                className="h-7 px-2.5 rounded border border-border bg-background hover:bg-accent text-xs font-medium disabled:opacity-50 cursor-pointer"
+                                className={`h-7 px-2.5 rounded border border-border bg-background hover:bg-accent text-xs font-medium disabled:opacity-50 cursor-pointer ${FOCUS_RING}`}
                               >
                                 {savingAccountId === acc.id ? "Saving..." : "Save Pacing"}
                               </button>
                             </div>
+                          </div>
+
+                          <div
+                            className="h-[2px] w-full overflow-hidden rounded-full bg-border/70"
+                            title={`Daily cap usage: ${acc.sentToday}/${acc.dailySendCap} (${capPercent}%)`}
+                          >
+                            <div
+                              className="h-full bg-foreground/70 transition-all duration-300"
+                              style={{ width: `${capPercent}%` }}
+                            />
                           </div>
 
                           <div className="grid grid-cols-2 md:grid-cols-7 gap-2 text-xs">
@@ -633,7 +696,7 @@ export default function AdminPanelPage() {
                             </label>
                           </div>
 
-                          <p className="text-[11px] text-muted-foreground">
+                          <p className="text-[11px] text-muted-foreground tabular-nums">
                             Recommended gap for {acc.dailySendCap} msgs in{" "}
                             {acc.sendWindowStartHour}:00–{acc.sendWindowEndHour}:00:{" "}
                             {acc.recommendedGap.minGapMinutes}–{acc.recommendedGap.maxGapMinutes} min
@@ -643,11 +706,13 @@ export default function AdminPanelPage() {
                               : " · No webhook received yet"}
                           </p>
                         </div>
-                      ))
+                        );
+                      })
                     )}
                   </div>
                 </div>
-              ))}
+                ))
+              )}
             </section>
           )}
 
