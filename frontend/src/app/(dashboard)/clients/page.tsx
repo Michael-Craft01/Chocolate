@@ -21,6 +21,7 @@ interface ClientWorkspaceSummary {
   timezone: string;
   countryCode: string;
   isActive: boolean;
+  logoUrl?: string | null;
   monthlyB2bTarget: number;
   dailyLeadLimit: number;
   leadsPerCycle: number;
@@ -42,6 +43,20 @@ interface ClientWorkspaceSummary {
     vouchers: number;
   };
   viewerRole: "ADMIN" | "CLIENT";
+}
+
+const MEDIA_PATH_RE = /^\/api\/media\/[0-9a-f]{64}$/;
+
+function safeLogoSrc(url: string | null | undefined): string | null {
+  if (!url || typeof url !== "string") return null;
+  const trimmed = url.trim();
+  if (MEDIA_PATH_RE.test(trimmed)) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:" ? parsed.toString() : null;
+  } catch {
+    return null;
+  }
 }
 
 function venueInitials(name: string): string {
@@ -226,9 +241,17 @@ export default function ClientsPage() {
               {/* Top Row: Monogram + Title + Status Pill */}
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-foreground text-background text-xs font-bold">
-                    {venueInitials(ws.name)}
-                  </div>
+                  {safeLogoSrc(ws.logoUrl) ? (
+                    <img
+                      src={safeLogoSrc(ws.logoUrl)!}
+                      alt={`${ws.name} logo`}
+                      className="h-10 w-10 shrink-0 rounded-full object-cover border border-border bg-card"
+                    />
+                  ) : (
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-foreground text-background text-xs font-bold">
+                      {venueInitials(ws.name)}
+                    </div>
+                  )}
                   <div className="min-w-0">
                     <h2 className="text-[15px] font-semibold tracking-tight text-foreground truncate">
                       {ws.name}

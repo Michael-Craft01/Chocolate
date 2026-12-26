@@ -3,6 +3,7 @@ import prisma from '@/lib/prisma';
 import { requireAuth } from '@/lib/server/auth';
 import { getFrontendBaseUrl } from '@/lib/server/http';
 import { buildPublicOptInUrl } from '@/lib/server/qrHelpers';
+import { normalizeStoredMicrosite } from '@/lib/server/microsite';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -35,6 +36,7 @@ export async function GET(req: NextRequest) {
         dailyLeadLimit: true,
         leadsPerCycle: true,
         autoDiscoveryEnabled: true,
+        micrositeConfig: true,
         owner: { select: { id: true, email: true } },
         qrCodes: {
           where: { isActive: true },
@@ -69,6 +71,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json(
       workspaces.map((ws, idx) => {
         const firstQr = ws.qrCodes[0] ?? null;
+        const logoUrl = normalizeStoredMicrosite(ws.micrositeConfig).logoUrl;
         return {
           id: ws.id,
           name: ws.name,
@@ -77,6 +80,7 @@ export async function GET(req: NextRequest) {
           timezone: ws.timezone,
           countryCode: ws.countryCode,
           isActive: ws.isActive,
+          logoUrl,
           monthlyB2bTarget: ws.monthlyB2bTarget,
           dailyLeadLimit: ws.dailyLeadLimit,
           leadsPerCycle: ws.leadsPerCycle,

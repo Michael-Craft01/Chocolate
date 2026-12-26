@@ -168,6 +168,7 @@ export function VenueMicrositeModal({
   const [notice, setNotice] = useState<string | null>(null);
 
   const [themePreset, setThemePreset] = useState<VenueThemePreset>("crisp_orange");
+  const [logoUrl, setLogoUrl] = useState("");
   const [googleReviewUrl, setGoogleReviewUrl] = useState("");
   const [tagline, setTagline] = useState("");
   const [address, setAddress] = useState("");
@@ -196,6 +197,7 @@ export function VenueMicrositeModal({
       qrCard?: VenueQrCardSummary | null;
     }) => {
       setThemePreset(snapshot.microsite.themePreset || "crisp_orange");
+      setLogoUrl(snapshot.microsite.logoUrl || "");
       setGoogleReviewUrl(snapshot.googleReviewUrl || "");
       setTagline(snapshot.microsite.tagline || "");
       setAddress(snapshot.microsite.address || "");
@@ -380,11 +382,12 @@ export function VenueMicrositeModal({
   };
 
   const persistMicrosite = async (
-    overrides?: { heroImages?: string[]; menuSections?: VenueMenuSection[] },
+    overrides?: { heroImages?: string[]; menuSections?: VenueMenuSection[]; logoUrl?: string },
     opts?: { silent?: boolean; noticeMessage?: string }
   ): Promise<boolean> => {
     const nextHeroImages = (overrides?.heroImages ?? heroImages).slice(0, 5);
     const nextMenuSections = overrides?.menuSections ?? menuSections;
+    const nextLogoUrl = (overrides?.logoUrl !== undefined ? overrides.logoUrl : logoUrl).trim() || null;
 
     const menuValidationError = findMenuValidationError(nextMenuSections);
     if (menuValidationError) {
@@ -429,6 +432,7 @@ export function VenueMicrositeModal({
           vipPerk,
           microsite: {
             themePreset,
+            logoUrl: nextLogoUrl,
             tagline: tagline.trim() || null,
             address: address.trim() || null,
             openingHours: openingHours.trim() || null,
@@ -471,6 +475,31 @@ export function VenueMicrositeModal({
       return false;
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleLogoFileUpload = async (file: File | undefined) => {
+    if (!file) return;
+    setUploadBusyKey("logo");
+    setError(null);
+    setNotice(null);
+    try {
+      const uploaded = await uploadVenueImage(workspace.id, file);
+      setLogoUrl(uploaded.url);
+      setHasUnsavedChanges(true);
+      await persistMicrosite(
+        { logoUrl: uploaded.url },
+        {
+          silent: true,
+          noticeMessage: uploaded.deduplicated
+            ? "Restaurant logo reused from storage and saved."
+            : "Restaurant logo uploaded and saved.",
+        }
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to upload restaurant logo.");
+    } finally {
+      setUploadBusyKey(null);
     }
   };
 
@@ -718,6 +747,73 @@ export function VenueMicrositeModal({
                             </Button>
                           );
                         })}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col gap-2">
+                      <Label className="text-xs font-semibold text-foreground">Restaurant Logo</Label>
+                      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-secondary/40 p-3">
+                        {safeThumbSrc(logoUrl) ? (
+                          <img
+                            src={safeThumbSrc(logoUrl)!}
+                            alt={`${workspace.name} logo preview`}
+                            className="h-12 w-12 shrink-0 rounded-xl border border-border bg-card object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-foreground text-background text-sm font-bold">
+                            {workspace.name.trim().slice(0, 2).toUpperCase() || "V"}
+                          </div>
+                        )}
+                        <div className="flex-1 min-w-[180px] flex flex-col gap-1.5">
+                          <div className="flex items-center gap-2">
+                            <Button
+                              asChild
+                              variant="outline"
+                              size="xs"
+                              disabled={uploadBusyKey === "logo"}
+                            >
+                              <label className="cursor-pointer">
+                                <Upload className="h-3.5 w-3.5 text-primary" />
+                                <span>{uploadBusyKey === "logo" ? "Uploading..." : "Upload Logo"}</span>
+                                <input
+                                  type="file"
+                                  accept="image/jpeg,image/png,image/webp"
+                                  className="hidden"
+                                  onChange={(e) => {
+                                    const file = e.target.files?.[0];
+                                    e.target.value = "";
+                                    handleLogoFileUpload(file);
+                                  }}
+                                />
+                              </label>
+                            </Button>
+                            {logoUrl && (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="xs"
+                                onClick={() => {
+                                  setLogoUrl("");
+                                  markDirty();
+                                }}
+                                className="text-muted-foreground hover:text-destructive"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                <span>Remove</span>
+                              </Button>
+                            )}
+                          </div>
+                          <Input
+                            type="url"
+                            value={logoUrl}
+                            onChange={(e) => {
+                              setLogoUrl(e.target.value);
+                              markDirty();
+                            }}
+                            placeholder="Or paste https:// logo URL"
+                            className="h-8 text-xs"
+                          />
+                        </div>
                       </div>
                     </div>
 

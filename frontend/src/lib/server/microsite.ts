@@ -49,6 +49,7 @@ export interface VenueSocialLinks {
 
 export interface VenueMicrositeConfig {
   themePreset: VenueThemePreset;
+  logoUrl: string | null;
   tagline: string | null;
   address: string | null;
   openingHours: string | null;
@@ -60,6 +61,7 @@ export interface VenueMicrositeConfig {
 
 export const EMPTY_MICROSITE_CONFIG: VenueMicrositeConfig = {
   themePreset: 'crisp_orange',
+  logoUrl: null,
   tagline: null,
   address: null,
   openingHours: null,
@@ -220,6 +222,10 @@ export function validateAndSanitizeMicrosite(
     ? (rawTheme as VenueThemePreset)
     : 'crisp_orange';
 
+  const logoCheck = sanitizeImageSrc(input.logoUrl, 'Restaurant logo URL');
+  if (!logoCheck.ok) return { ok: false, error: logoCheck.error };
+  const logoUrl = logoCheck.value;
+
   const tagline = asOptionalText(input.tagline, 160);
   const address = asOptionalText(input.address, 200);
   const openingHours = asOptionalText(input.openingHours, 160);
@@ -376,6 +382,7 @@ export function validateAndSanitizeMicrosite(
       googleReviewUrl,
       microsite: {
         themePreset,
+        logoUrl,
         tagline,
         address,
         openingHours,
@@ -479,6 +486,7 @@ export function normalizeStoredMicrosite(raw: unknown): VenueMicrositeConfig {
 
   return {
     themePreset,
+    logoUrl: coerceImageSrc(obj.logoUrl),
     tagline: asOptionalText(obj.tagline, 160),
     address: asOptionalText(obj.address, 200),
     openingHours: asOptionalText(obj.openingHours, 160),

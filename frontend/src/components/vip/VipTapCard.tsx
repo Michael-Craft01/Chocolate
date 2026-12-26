@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Calendar, Clock, MapPin, Search, UtensilsCrossed } from "lucide-react";
+import { Calendar, Clock, MapPin, Search, Share2, Tag, UtensilsCrossed } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -67,7 +67,17 @@ interface SlideItem {
   href?: string;
 }
 
-type AppTab = "menu" | "events" | "info";
+type AppTab = "menu" | "events" | "discounts" | "info";
+
+const TOTAL_FORM_STEPS = 5;
+
+const STEP_META = [
+  { title: "Your Details", subtitle: "Where should we send your member pass?" },
+  { title: "Favourite Dishes", subtitle: "Optional — pick up to 3 dishes you love." },
+  { title: "Quick Rating", subtitle: "Optional — tell us how your visit is going." },
+  { title: "Birthday Month", subtitle: "Optional — for a birthday treat on us." },
+  { title: "Confirm & Join", subtitle: "Unlock your perk and member updates." },
+] as const;
 
 const MONTHS = [
   "January",
@@ -131,6 +141,7 @@ export function VipTapCard({
   const legacyStorageKey = `vip_pass:${card.code}`;
   const theme = getVenueTheme(card.microsite.themePreset);
   const venueDisplayName = formatEditorialTitle(card.workspaceName);
+  const venueLogoUrl = safeImageSrc(card.microsite.logoUrl);
   const taglineDisplay = card.microsite.tagline
     ? formatEditorialTitle(card.microsite.tagline)
     : null;
@@ -146,6 +157,7 @@ export function VipTapCard({
   const [slideIdx, setSlideIdx] = useState(0);
 
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [formStep, setFormStep] = useState(0);
   const [showPass, setShowPass] = useState(false);
 
   const [fullName, setFullName] = useState("");
@@ -164,6 +176,7 @@ export function VipTapCard({
   const [copiedCode, setCopiedCode] = useState(false);
 
   const touchStartX = useRef<number | null>(null);
+  const autoOpenedRef = useRef(false);
 
   const menuSections = card.microsite.menuSections;
   const events = card.microsite.events;
@@ -271,27 +284,36 @@ export function VipTapCard({
     });
   }, [flatDishes, searchQuery, selectedCategory]);
 
+  // Hydrate saved member pass from sessionStorage, and auto-popup enrollment sheet on load if none exists.
   useEffect(() => {
+    let hasSavedPass = false;
     try {
       const saved =
         window.sessionStorage.getItem(storageKey) ??
         window.sessionStorage.getItem(legacyStorageKey);
-      if (!saved) return;
-      const parsed = JSON.parse(saved) as Partial<OptInResult>;
-      if (parsed && typeof parsed.voucherCode === "string" && typeof parsed.firstName === "string") {
-        setResult({
-          workspaceName: parsed.workspaceName || card.workspaceName,
-          firstName: parsed.firstName,
-          perkTitle: parsed.perkTitle || card.perkTitle,
-          termsText: parsed.termsText ?? card.termsText,
-          voucherCode: parsed.voucherCode,
-          alreadyIssued: Boolean(parsed.alreadyIssued),
-          welcomeQueued: Boolean(parsed.welcomeQueued),
-          googleReviewUrl: safeHttpsHref(parsed.googleReviewUrl ?? card.googleReviewUrl),
-        });
+      if (saved) {
+        const parsed = JSON.parse(saved) as Partial<OptInResult>;
+        if (parsed && typeof parsed.voucherCode === "string" && typeof parsed.firstName === "string") {
+          hasSavedPass = true;
+          setResult({
+            workspaceName: parsed.workspaceName || card.workspaceName,
+            firstName: parsed.firstName,
+            perkTitle: parsed.perkTitle || card.perkTitle,
+            termsText: parsed.termsText ?? card.termsText,
+            voucherCode: parsed.voucherCode,
+            alreadyIssued: Boolean(parsed.alreadyIssued),
+            welcomeQueued: Boolean(parsed.welcomeQueued),
+            googleReviewUrl: safeHttpsHref(parsed.googleReviewUrl ?? card.googleReviewUrl),
+          });
+        }
       }
     } catch {
       // sessionStorage may be unavailable in private browsing modes.
+    }
+
+    if (!hasSavedPass && !autoOpenedRef.current) {
+      autoOpenedRef.current = true;
+      setSheetOpen(true);
     }
   }, [
     storageKey,
@@ -317,9 +339,52 @@ export function VipTapCard({
     else if (!dish3.trim()) setDish3(dishName);
   };
 
+  const handleNextStep = () => {
+    setSubmitError(null);
+    if (formStep === 0) {
+      if (!fullName.trim()) {
+        setSubmitError("Please enter your full name to continue.");
+        return;
+      }
+      if (!phone.trim()) {
+        setSubmitError("Please enter your WhatsApp number to continue.");
+        return;
+      }
+    }
+    setFormStep((prev) => Math.min(TOTAL_FORM_STEPS - 1, prev + 1));
+  };
+
+  const handleSkipStep = () => {
+    setSubmitError(null);
+    setFormStep((prev) => Math.min(TOTAL_FORM_STEPS - 1, prev + 1));
+  };
+
+  const handlePrevStep = () => {
+    setSubmitError(null);
+    setFormStep((prev) => Math.max(0, prev - 1));
+  };
+
+  const handleStepInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter" && formStep < TOTAL_FORM_STEPS - 1) {
+      e.preventDefault();
+      handleNextStep();
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitError(null);
+
+    if (formStep < TOTAL_FORM_STEPS - 1) {
+      handleNextStep();
+      return;
+    }
+
+    if (!fullName.trim() || !phone.trim()) {
+      setFormStep(0);
+      setSubmitError("Please enter your full name and WhatsApp number.");
+      return;
+    }
 
     if (!consentAccepted) {
       setSubmitError("Please tick the box to agree to receive WhatsApp updates.");
@@ -360,6 +425,7 @@ export function VipTapCard({
       setResult(sanitized);
       setShowPass(true);
       setSheetOpen(false);
+      setFormStep(0);
 
       try {
         window.sessionStorage.setItem(storageKey, JSON.stringify(sanitized));
@@ -394,6 +460,7 @@ export function VipTapCard({
     }
     setResult(null);
     setShowPass(false);
+    setFormStep(0);
     setFullName("");
     setPhone("");
     setDish1("");
@@ -427,6 +494,7 @@ export function VipTapCard({
   };
 
   const initials = getInitials(card.workspaceName);
+  const avatarSrc = venueLogoUrl || firstSafeHeroImage;
   const phonePlaceholder =
     card.countryCode.toUpperCase() === "ZW" ? "e.g. 077 123 4567" : "e.g. +263 77 123 4567";
   const cardReviewUrl = safeHttpsHref(card.googleReviewUrl);
@@ -484,12 +552,82 @@ export function VipTapCard({
   };
 
   const handleOpenMember = () => {
+    setSubmitError(null);
     if (result) {
       setShowPass(true);
     } else {
       setSheetOpen(true);
     }
   };
+
+  const renderMemberCard = () => (
+    <Card
+      className="rounded-[22px] border p-5 py-5 gap-3.5 shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
+      style={surfaceCardStyle}
+    >
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          {avatarSrc ? (
+            <img
+              src={avatarSrc}
+              alt={venueDisplayName}
+              className="h-8 w-8 shrink-0 rounded-full object-cover border bg-card"
+              style={{ borderColor: theme.border }}
+            />
+          ) : (
+            <div
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border text-[11px] font-bold"
+              style={{
+                backgroundColor: theme.surfaceMuted,
+                borderColor: theme.border,
+                color: theme.text,
+              }}
+              aria-hidden="true"
+            >
+              {initials}
+            </div>
+          )}
+          <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground truncate">
+            {result ? "Member Pass Active" : "Member Club"}
+          </p>
+        </div>
+        {result && (
+          <Badge
+            variant="secondary"
+            className="rounded-full bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 px-2.5 py-0.5 text-[10.5px] font-semibold shrink-0"
+          >
+            Active
+          </Badge>
+        )}
+      </div>
+
+      <div
+        className="rounded-xl border p-3.5 space-y-0.5"
+        style={subtleTileStyle}
+      >
+        <p className="text-[15px] font-semibold tracking-[-0.015em] leading-snug text-foreground">
+          {card.perkTitle}
+        </p>
+        {(result || card.perkDescription) && (
+          <p
+            className={`text-xs leading-snug text-muted-foreground ${
+              result ? "font-mono tabular-nums" : "line-clamp-2"
+            }`}
+          >
+            {result ? `Code: ${result.voucherCode}` : card.perkDescription}
+          </p>
+        )}
+      </div>
+
+      <Button
+        type="button"
+        onClick={handleOpenMember}
+        className="h-10 w-full rounded-full text-xs font-semibold shadow-none"
+      >
+        {result ? "View Member Pass" : "Become a Member"}
+      </Button>
+    </Card>
+  );
 
   if (result && showPass) {
     const passReviewUrl = safeHttpsHref(result.googleReviewUrl);
@@ -507,17 +645,25 @@ export function VipTapCard({
             className="border-b p-6 text-center items-center gap-3"
             style={obsidianCardStyle}
           >
-            <div
-              className="flex h-11 w-11 items-center justify-center rounded-xl border text-sm font-bold tracking-tight"
-              style={{
-                borderColor: "rgba(255,255,255,0.14)",
-                backgroundColor: "rgba(255,255,255,0.08)",
-                color: theme.cardDarkText,
-              }}
-              aria-hidden="true"
-            >
-              {initials}
-            </div>
+            {venueLogoUrl ? (
+              <img
+                src={venueLogoUrl}
+                alt={`${formatEditorialTitle(result.workspaceName)} logo`}
+                className="h-12 w-12 rounded-xl border border-white/15 bg-white/10 object-cover"
+              />
+            ) : (
+              <div
+                className="flex h-11 w-11 items-center justify-center rounded-xl border text-sm font-bold tracking-tight"
+                style={{
+                  borderColor: "rgba(255,255,255,0.14)",
+                  backgroundColor: "rgba(255,255,255,0.08)",
+                  color: theme.cardDarkText,
+                }}
+                aria-hidden="true"
+              >
+                {initials}
+              </div>
+            )}
             <div className="space-y-1">
               <p
                 className="text-[11px] font-medium uppercase tracking-[0.14em]"
@@ -624,6 +770,7 @@ export function VipTapCard({
   const currentSlide = slides[slideIdx % slides.length];
   const isSearching = searchQuery.trim().length > 0;
   const showRail = !isSearching && !showAllMenu;
+  const activeStepMeta = STEP_META[formStep] ?? STEP_META[0];
 
   const renderDishCard = (sectionTitle: string, item: VenueMenuItem, className: string) => {
     const img = safeImageSrc(item.imageUrl);
@@ -688,19 +835,28 @@ export function VipTapCard({
   return (
     <div className="min-h-screen font-sans antialiased" style={rootVars}>
       <div className="mx-auto min-h-screen w-full max-w-[460px] flex flex-col px-4 pt-4 pb-24 gap-4">
-        {/* Top Venue Header Bar */}
+        {/* Top Venue Header Bar: Logo + Restaurant Name + Social Icon */}
         <header className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <div
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-sm font-bold tracking-tight"
-              style={{
-                backgroundColor: theme.cardDarkBg,
-                color: theme.cardDarkText,
-              }}
-              aria-hidden="true"
-            >
-              {initials}
-            </div>
+            {venueLogoUrl ? (
+              <img
+                src={venueLogoUrl}
+                alt={`${venueDisplayName} logo`}
+                className="h-10 w-10 shrink-0 rounded-xl object-cover border bg-card"
+                style={{ borderColor: theme.border }}
+              />
+            ) : (
+              <div
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-sm font-bold tracking-tight"
+                style={{
+                  backgroundColor: theme.cardDarkBg,
+                  color: theme.cardDarkText,
+                }}
+                aria-hidden="true"
+              >
+                {initials}
+              </div>
+            )}
             <div className="min-w-0">
               <p className="text-[17px] font-bold tracking-[-0.025em] leading-tight truncate text-foreground">
                 {venueDisplayName}
@@ -713,11 +869,18 @@ export function VipTapCard({
 
           <Button
             type="button"
-            size="sm"
-            onClick={handleOpenMember}
-            className="h-9 rounded-full px-4 text-xs font-semibold shrink-0 shadow-none"
+            variant="outline"
+            size="icon"
+            onClick={() => setActiveTab("info")}
+            aria-label="Social links and venue info"
+            aria-current={activeTab === "info" ? "page" : undefined}
+            className={`h-9 w-9 rounded-full shrink-0 shadow-none ${
+              activeTab === "info"
+                ? "bg-primary text-primary-foreground border-transparent"
+                : "bg-card text-foreground"
+            }`}
           >
-            {result ? "My Pass" : "Member"}
+            <Share2 className="h-4 w-4" strokeWidth={1.75} />
           </Button>
         </header>
 
@@ -831,73 +994,8 @@ export function VipTapCard({
           )}
         </section>
 
-        {/* Member Club Card (White Elevated Card + Nested Stone Tile) */}
-        <Card
-          className="rounded-[22px] border p-5 py-5 gap-3.5 shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
-          style={surfaceCardStyle}
-        >
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              {firstSafeHeroImage ? (
-                <img
-                  src={firstSafeHeroImage}
-                  alt={venueDisplayName}
-                  className="h-8 w-8 shrink-0 rounded-full object-cover border"
-                  style={{ borderColor: theme.border }}
-                />
-              ) : (
-                <div
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border text-[11px] font-bold"
-                  style={{
-                    backgroundColor: theme.surfaceMuted,
-                    borderColor: theme.border,
-                    color: theme.text,
-                  }}
-                  aria-hidden="true"
-                >
-                  {initials}
-                </div>
-              )}
-              <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground truncate">
-                {result ? "Member Pass Active" : "Member Club"}
-              </p>
-            </div>
-            {result && (
-              <Badge
-                variant="secondary"
-                className="rounded-full bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 px-2.5 py-0.5 text-[10.5px] font-semibold shrink-0"
-              >
-                Active
-              </Badge>
-            )}
-          </div>
-
-          <div
-            className="rounded-xl border p-3.5 space-y-0.5"
-            style={subtleTileStyle}
-          >
-            <p className="text-[15px] font-semibold tracking-[-0.015em] leading-snug text-foreground">
-              {card.perkTitle}
-            </p>
-            {(result || card.perkDescription) && (
-              <p
-                className={`text-xs leading-snug text-muted-foreground ${
-                  result ? "font-mono tabular-nums" : "line-clamp-2"
-                }`}
-              >
-                {result ? `Code: ${result.voucherCode}` : card.perkDescription}
-              </p>
-            )}
-          </div>
-
-          <Button
-            type="button"
-            onClick={handleOpenMember}
-            className="h-10 w-full rounded-full text-xs font-semibold shadow-none"
-          >
-            {result ? "View Member Pass" : "Become a Member"}
-          </Button>
-        </Card>
+        {/* Member Club Card on Menu view */}
+        {activeTab === "menu" && renderMemberCard()}
 
         {/* Main Content */}
         <main className="flex-1 space-y-4 pt-1">
@@ -1123,11 +1221,33 @@ export function VipTapCard({
             </div>
           )}
 
-          {/* VENUE INFO TAB */}
+          {/* DISCOUNTS TAB */}
+          {activeTab === "discounts" && (
+            <div className="space-y-4">
+              <div className="flex items-center gap-2">
+                <h2 className="text-[20px] font-bold tracking-[-0.025em] text-foreground">
+                  Discounts
+                </h2>
+                <Badge variant="secondary" className="rounded-full px-2.5 tabular-nums text-[11px]">
+                  1
+                </Badge>
+              </div>
+
+              {renderMemberCard()}
+
+              {card.termsText && (
+                <p className="text-xs leading-relaxed text-muted-foreground px-1">
+                  {card.termsText}
+                </p>
+              )}
+            </div>
+          )}
+
+          {/* SOCIALS & VENUE INFO TAB */}
           {activeTab === "info" && (
             <div className="space-y-4">
               <h2 className="text-[20px] font-bold tracking-[-0.025em] text-foreground">
-                Venue
+                Socials &amp; Venue
               </h2>
 
               <Card
@@ -1173,6 +1293,34 @@ export function VipTapCard({
                 )}
               </Card>
 
+              {socialLinks.length > 0 && (
+                <div className="space-y-2.5 pt-1">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                    Connect
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {socialLinks.map((link) => (
+                      <Button
+                        key={link.label}
+                        asChild
+                        variant="outline"
+                        size="sm"
+                        className="h-9 rounded-full px-4 border text-xs font-semibold bg-card shadow-none"
+                      >
+                        <a
+                          href={link.href}
+                          {...(link.external
+                            ? { target: "_blank", rel: "noopener noreferrer" }
+                            : {})}
+                        >
+                          {link.label}
+                        </a>
+                      </Button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {cardReviewUrl && (
                 <Card
                   className="rounded-[22px] border p-5 py-5 gap-3.5 shadow-none"
@@ -1212,34 +1360,6 @@ export function VipTapCard({
                 </Card>
               )}
 
-              {socialLinks.length > 0 && (
-                <div className="space-y-2.5 pt-1">
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-                    Connect
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    {socialLinks.map((link) => (
-                      <Button
-                        key={link.label}
-                        asChild
-                        variant="outline"
-                        size="sm"
-                        className="h-9 rounded-full px-4 border text-xs font-semibold bg-card shadow-none"
-                      >
-                        <a
-                          href={link.href}
-                          {...(link.external
-                            ? { target: "_blank", rel: "noopener noreferrer" }
-                            : {})}
-                        >
-                          {link.label}
-                        </a>
-                      </Button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
               {card.termsText && (
                 <p className="text-xs leading-relaxed text-muted-foreground pt-1">
                   {card.termsText}
@@ -1250,7 +1370,7 @@ export function VipTapCard({
         </main>
       </div>
 
-      {/* Bottom Frosted-White Navigation Dock */}
+      {/* Bottom Frosted-White Navigation Dock: Menu | Events | Discounts | Social Icon */}
       <nav
         aria-label="Venue navigation"
         className="glass-dock fixed bottom-0 inset-x-0 z-40 border-t"
@@ -1295,209 +1415,282 @@ export function VipTapCard({
             type="button"
             variant="ghost"
             size="sm"
-            onClick={() => setActiveTab("info")}
-            aria-current={activeTab === "info" ? "page" : undefined}
+            onClick={() => setActiveTab("discounts")}
+            aria-current={activeTab === "discounts" ? "page" : undefined}
             className={`h-10 flex-1 rounded-full text-xs ${
-              activeTab === "info"
+              activeTab === "discounts"
                 ? "bg-muted text-foreground font-semibold"
                 : "text-muted-foreground font-medium"
             }`}
           >
-            <MapPin className="h-4 w-4" strokeWidth={1.75} />
-            <span>Venue</span>
+            <Tag className="h-4 w-4" strokeWidth={1.75} />
+            <span>Discounts</span>
           </Button>
 
           <Button
             type="button"
-            size="sm"
-            onClick={handleOpenMember}
-            className="h-10 rounded-full px-4 text-xs font-semibold shrink-0 shadow-none"
+            variant={activeTab === "info" ? "default" : "outline"}
+            size="icon"
+            onClick={() => setActiveTab("info")}
+            aria-label="Social links and venue info"
+            aria-current={activeTab === "info" ? "page" : undefined}
+            className="h-10 w-10 rounded-full shrink-0 shadow-none"
           >
-            {result ? "Pass" : "Member"}
+            <Share2 className="h-4 w-4" strokeWidth={1.75} />
           </Button>
         </div>
       </nav>
 
-      {/* Official shadcn/ui Slide-Up Member Sheet */}
+      {/* Auto-Popup Horizontal Carousel Member Sheet */}
       <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
         <SheetContent
           side="bottom"
           style={rootVars}
-          className="mx-auto w-full max-w-[460px] max-h-[90vh] overflow-y-auto rounded-t-[26px] border-t border-x bg-card p-6 gap-5 font-sans"
+          className="mx-auto w-full max-w-[460px] rounded-t-[28px] border-t border-x bg-card p-6 gap-4 font-sans"
         >
-          <SheetHeader className="p-0 text-left gap-1">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-              {venueDisplayName}
-            </p>
-            <SheetTitle className="text-[22px] font-bold tracking-[-0.025em] leading-tight text-foreground">
-              {card.perkTitle}
-            </SheetTitle>
-            {card.perkDescription && (
+          <SheetHeader className="p-0 text-left gap-1.5">
+            <div className="flex items-center justify-between gap-3 pr-6">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground truncate">
+                {venueDisplayName}
+              </p>
+              <span className="text-[11px] font-medium tabular-nums text-muted-foreground shrink-0">
+                {formStep + 1} / {TOTAL_FORM_STEPS}
+              </span>
+            </div>
+
+            {/* Segmented Step Progress */}
+            <div className="flex items-center gap-1.5 pt-0.5" aria-hidden="true">
+              {STEP_META.map((_, idx) => (
+                <div
+                  key={idx}
+                  className="h-1 flex-1 rounded-full transition-colors duration-300"
+                  style={{
+                    backgroundColor: idx <= formStep ? theme.accentBg : theme.border,
+                  }}
+                />
+              ))}
+            </div>
+
+            <div className="pt-1.5 space-y-0.5">
+              <SheetTitle className="text-[21px] font-bold tracking-[-0.025em] leading-tight text-foreground">
+                {activeStepMeta.title}
+              </SheetTitle>
               <SheetDescription className="text-xs leading-relaxed">
-                {card.perkDescription}
+                {activeStepMeta.subtitle}
               </SheetDescription>
-            )}
+            </div>
           </SheetHeader>
 
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="fullName" className="text-xs font-semibold text-muted-foreground">
-                Full Name
-              </Label>
-              <Input
-                id="fullName"
-                type="text"
-                required
-                maxLength={120}
-                autoComplete="name"
-                autoCapitalize="words"
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                placeholder="e.g. Rudo Moyo"
-                className="h-10 rounded-xl shadow-none"
-                style={{ backgroundColor: theme.inputBg }}
-              />
-            </div>
+          <form onSubmit={handleSubmit} noValidate className="space-y-4">
+            {/* Horizontal Sliding Carousel Viewport */}
+            <div className="overflow-hidden -mx-1 px-1">
+              <div
+                className="flex items-start transition-transform duration-300 ease-out"
+                style={{ transform: `translateX(-${formStep * 100}%)` }}
+              >
+                {/* Slide 1: Full Name & WhatsApp */}
+                <div
+                  className="w-full shrink-0 space-y-3.5 pr-1"
+                  aria-hidden={formStep !== 0}
+                >
+                  <div className="space-y-1.5">
+                    <Label htmlFor="fullName" className="text-xs font-semibold text-muted-foreground">
+                      Full Name
+                    </Label>
+                    <Input
+                      id="fullName"
+                      type="text"
+                      required
+                      maxLength={120}
+                      autoComplete="name"
+                      autoCapitalize="words"
+                      tabIndex={formStep === 0 ? undefined : -1}
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                      onKeyDown={handleStepInputKeyDown}
+                      placeholder="e.g. Rudo Moyo"
+                      className="h-11 rounded-xl px-3.5 text-sm shadow-none"
+                      style={{ backgroundColor: theme.inputBg }}
+                    />
+                  </div>
 
-            <div className="space-y-1.5">
-              <Label htmlFor="phone" className="text-xs font-semibold text-muted-foreground">
-                WhatsApp Number
-              </Label>
-              <Input
-                id="phone"
-                type="tel"
-                inputMode="tel"
-                required
-                maxLength={24}
-                autoComplete="tel"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder={phonePlaceholder}
-                className="h-10 rounded-xl tabular-nums shadow-none"
-                style={{ backgroundColor: theme.inputBg }}
-              />
-            </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="phone" className="text-xs font-semibold text-muted-foreground">
+                      WhatsApp Number
+                    </Label>
+                    <Input
+                      id="phone"
+                      type="tel"
+                      inputMode="tel"
+                      required
+                      maxLength={24}
+                      autoComplete="tel"
+                      tabIndex={formStep === 0 ? undefined : -1}
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                      onKeyDown={handleStepInputKeyDown}
+                      placeholder={phonePlaceholder}
+                      className="h-11 rounded-xl px-3.5 text-sm tabular-nums shadow-none"
+                      style={{ backgroundColor: theme.inputBg }}
+                    />
+                  </div>
+                </div>
 
-            <div className="space-y-2">
-              <Label className="text-xs font-semibold text-muted-foreground">
-                Top 3 Favourite Dishes <span className="font-normal opacity-80">(optional)</span>
-              </Label>
-              <div className="space-y-2">
-                {[
-                  { id: "fav-dish-1", val: dish1, set: setDish1, ph: "Favourite dish 1" },
-                  { id: "fav-dish-2", val: dish2, set: setDish2, ph: "Favourite dish 2" },
-                  { id: "fav-dish-3", val: dish3, set: setDish3, ph: "Favourite dish 3" },
-                ].map((field) => (
-                  <Input
-                    key={field.id}
-                    id={field.id}
-                    type="text"
-                    maxLength={60}
-                    value={field.val}
-                    onChange={(e) => field.set(e.target.value)}
-                    placeholder={field.ph}
-                    aria-label={field.ph}
-                    className="h-10 rounded-xl shadow-none"
+                {/* Slide 2: Favourite Dishes (Optional) */}
+                <div
+                  className="w-full shrink-0 space-y-3 pr-1"
+                  aria-hidden={formStep !== 1}
+                >
+                  <div className="space-y-2.5">
+                    {[
+                      { id: "fav-dish-1", val: dish1, set: setDish1, ph: "Favourite dish 1" },
+                      { id: "fav-dish-2", val: dish2, set: setDish2, ph: "Favourite dish 2" },
+                      { id: "fav-dish-3", val: dish3, set: setDish3, ph: "Favourite dish 3" },
+                    ].map((field) => (
+                      <Input
+                        key={field.id}
+                        id={field.id}
+                        type="text"
+                        maxLength={60}
+                        tabIndex={formStep === 1 ? undefined : -1}
+                        value={field.val}
+                        onChange={(e) => field.set(e.target.value)}
+                        onKeyDown={handleStepInputKeyDown}
+                        placeholder={field.ph}
+                        aria-label={field.ph}
+                        className="h-11 rounded-xl px-3.5 text-sm shadow-none"
+                        style={{ backgroundColor: theme.inputBg }}
+                      />
+                    ))}
+                  </div>
+                  {quickDishSuggestions.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-0.5">
+                      {quickDishSuggestions.map((dish) => (
+                        <Button
+                          key={dish}
+                          type="button"
+                          variant="outline"
+                          size="xs"
+                          tabIndex={formStep === 1 ? undefined : -1}
+                          onClick={() => fillNextDishSlot(dish)}
+                          className="rounded-full px-3 text-[11px] font-medium text-muted-foreground shadow-none"
+                        >
+                          + {dish}
+                        </Button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Slide 3: Quick Rating & Review (Optional) */}
+                <div
+                  className="w-full shrink-0 space-y-3 pr-1"
+                  aria-hidden={formStep !== 2}
+                >
+                  <div className="flex items-center gap-2" role="group" aria-label="Experience rating">
+                    {[1, 2, 3, 4, 5].map((value) => {
+                      const active = reviewRating === value;
+                      return (
+                        <Button
+                          key={value}
+                          type="button"
+                          variant={active ? "default" : "outline"}
+                          size="sm"
+                          aria-pressed={active}
+                          tabIndex={formStep === 2 ? undefined : -1}
+                          onClick={() => setReviewRating(active ? null : value)}
+                          className="flex-1 h-11 rounded-xl font-semibold text-sm tabular-nums shadow-none"
+                        >
+                          {value}
+                        </Button>
+                      );
+                    })}
+                  </div>
+                  <Textarea
+                    rows={3}
+                    maxLength={600}
+                    tabIndex={formStep === 2 ? undefined : -1}
+                    value={reviewNote}
+                    onChange={(e) => setReviewNote(e.target.value)}
+                    placeholder="Share a quick thought about your visit..."
+                    aria-label="Review note"
+                    className="rounded-xl px-3.5 py-2.5 text-sm shadow-none resize-none"
                     style={{ backgroundColor: theme.inputBg }}
                   />
-                ))}
-              </div>
-              {quickDishSuggestions.length > 0 && (
-                <div className="flex flex-wrap gap-1.5 pt-1">
-                  {quickDishSuggestions.map((dish) => (
-                    <Button
-                      key={dish}
-                      type="button"
-                      variant="outline"
-                      size="xs"
-                      onClick={() => fillNextDishSlot(dish)}
-                      className="rounded-full px-3 text-[11px] font-medium text-muted-foreground shadow-none"
-                    >
-                      + {dish}
-                    </Button>
-                  ))}
                 </div>
-              )}
-            </div>
 
-            <div className="space-y-2">
-              <Label className="text-xs font-semibold text-muted-foreground">
-                Quick Rating &amp; Review{" "}
-                <span className="font-normal opacity-80">(optional)</span>
-              </Label>
-              <div className="flex items-center gap-2" role="group" aria-label="Experience rating">
-                {[1, 2, 3, 4, 5].map((value) => {
-                  const active = reviewRating === value;
-                  return (
-                    <Button
-                      key={value}
-                      type="button"
-                      variant={active ? "default" : "outline"}
-                      size="sm"
-                      aria-pressed={active}
-                      onClick={() => setReviewRating(active ? null : value)}
-                      className="flex-1 h-10 rounded-full font-semibold tabular-nums shadow-none"
-                    >
-                      {value}
-                    </Button>
-                  );
-                })}
-              </div>
-              <Textarea
-                rows={2}
-                maxLength={600}
-                value={reviewNote}
-                onChange={(e) => setReviewNote(e.target.value)}
-                placeholder="Share a quick thought about your visit..."
-                aria-label="Review note"
-                className="rounded-xl shadow-none resize-none"
-                style={{ backgroundColor: theme.inputBg }}
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label
-                htmlFor="birthdayMonth"
-                className="text-xs font-semibold text-muted-foreground"
-              >
-                Birthday Month <span className="font-normal opacity-80">(optional)</span>
-              </Label>
-              <Select
-                value={birthdayMonth || "none"}
-                onValueChange={(value) => setBirthdayMonth(value === "none" ? "" : value)}
-              >
-                <SelectTrigger
-                  id="birthdayMonth"
-                  className="w-full h-10 rounded-xl shadow-none"
-                  style={{ backgroundColor: theme.inputBg }}
+                {/* Slide 4: Birthday Month (Optional) */}
+                <div
+                  className="w-full shrink-0 space-y-2 pr-1"
+                  aria-hidden={formStep !== 3}
                 >
-                  <SelectValue placeholder="Prefer not to say" />
-                </SelectTrigger>
-                <SelectContent className="z-[60] bg-popover" style={rootVars}>
-                  <SelectItem value="none">Prefer not to say</SelectItem>
-                  {MONTHS.map((name, idx) => (
-                    <SelectItem key={name} value={String(idx + 1)}>
-                      {name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+                  <Label
+                    htmlFor="birthdayMonth"
+                    className="text-xs font-semibold text-muted-foreground"
+                  >
+                    Birthday Month
+                  </Label>
+                  <Select
+                    value={birthdayMonth || "none"}
+                    onValueChange={(value) => setBirthdayMonth(value === "none" ? "" : value)}
+                  >
+                    <SelectTrigger
+                      id="birthdayMonth"
+                      tabIndex={formStep === 3 ? undefined : -1}
+                      className="w-full h-11 rounded-xl px-3.5 text-sm shadow-none"
+                      style={{ backgroundColor: theme.inputBg }}
+                    >
+                      <SelectValue placeholder="Prefer not to say" />
+                    </SelectTrigger>
+                    <SelectContent className="z-[60] bg-popover" style={rootVars}>
+                      <SelectItem value="none">Prefer not to say</SelectItem>
+                      {MONTHS.map((name, idx) => (
+                        <SelectItem key={name} value={String(idx + 1)}>
+                          {name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
 
-            <div className="flex items-start gap-2.5 pt-1">
-              <Checkbox
-                id="memberConsent"
-                checked={consentAccepted}
-                onCheckedChange={(checked) => setConsentAccepted(checked === true)}
-                className="mt-0.5"
-              />
-              <Label
-                htmlFor="memberConsent"
-                className="text-xs font-normal leading-relaxed text-muted-foreground cursor-pointer"
-              >
-                I agree to receive personalised WhatsApp messages, offers, and updates from{" "}
-                {venueDisplayName}. I can reply STOP at any time to unsubscribe.
-              </Label>
+                {/* Slide 5: Perk Summary & Consent */}
+                <div
+                  className="w-full shrink-0 space-y-3.5 pr-1"
+                  aria-hidden={formStep !== 4}
+                >
+                  <div
+                    className="rounded-xl border p-3.5 space-y-0.5"
+                    style={subtleTileStyle}
+                  >
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+                      Member Perk
+                    </p>
+                    <p className="text-sm font-semibold text-foreground">{card.perkTitle}</p>
+                    {card.perkDescription && (
+                      <p className="text-xs text-muted-foreground line-clamp-2">
+                        {card.perkDescription}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex items-start gap-2.5 pt-0.5">
+                    <Checkbox
+                      id="memberConsent"
+                      tabIndex={formStep === 4 ? undefined : -1}
+                      checked={consentAccepted}
+                      onCheckedChange={(checked) => setConsentAccepted(checked === true)}
+                      className="mt-0.5"
+                    />
+                    <Label
+                      htmlFor="memberConsent"
+                      className="text-xs font-normal leading-relaxed text-muted-foreground cursor-pointer"
+                    >
+                      I agree to receive personalised WhatsApp messages, offers, and updates from{" "}
+                      {venueDisplayName}. I can reply STOP at any time to unsubscribe.
+                    </Label>
+                  </div>
+                </div>
+              </div>
             </div>
 
             {submitError && (
@@ -1509,13 +1702,54 @@ export function VipTapCard({
               </p>
             )}
 
-            <Button
-              type="submit"
-              disabled={submitting}
-              className="w-full h-11 rounded-full text-sm font-semibold shadow-none"
-            >
-              {submitting ? "Creating Member Pass..." : "Get My Member Pass"}
-            </Button>
+            {/* Carousel Controls: Skip / Back / Next / Submit */}
+            <div className="flex items-center gap-2.5 pt-1">
+              {formStep === 0 ? (
+                <Button
+                  type="button"
+                  onClick={handleNextStep}
+                  className="flex-1 h-11 rounded-full text-sm font-semibold shadow-none"
+                >
+                  Next
+                </Button>
+              ) : formStep < TOTAL_FORM_STEPS - 1 ? (
+                <>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={handleSkipStep}
+                    className="h-11 rounded-full px-6 text-sm font-medium bg-card shadow-none"
+                  >
+                    Skip
+                  </Button>
+                  <Button
+                    type="button"
+                    onClick={handleNextStep}
+                    className="flex-1 h-11 rounded-full text-sm font-semibold shadow-none"
+                  >
+                    Next
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={handlePrevStep}
+                    className="h-11 rounded-full px-5 text-sm font-medium bg-card shadow-none"
+                  >
+                    Back
+                  </Button>
+                  <Button
+                    type="submit"
+                    disabled={submitting}
+                    className="flex-1 h-11 rounded-full text-sm font-semibold shadow-none"
+                  >
+                    {submitting ? "Creating Pass..." : "Get My Member Pass"}
+                  </Button>
+                </>
+              )}
+            </div>
           </form>
         </SheetContent>
       </Sheet>
