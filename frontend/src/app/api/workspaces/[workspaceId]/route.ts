@@ -129,6 +129,7 @@ export async function GET(
         primaryQr,
         micrositeSummary: {
           themePreset: microsite.themePreset,
+          logoUrl: microsite.logoUrl,
           tagline: microsite.tagline,
           heroImageCount: microsite.heroImages.length,
           menuSectionCount: microsite.menuSections.length,

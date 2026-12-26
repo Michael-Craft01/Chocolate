@@ -14,8 +14,11 @@ import {
   UtensilsCrossed,
   Compass,
   Plus,
+  Upload,
 } from "lucide-react";
 import { ApiRequestError, sameOriginJson } from "@/lib/api";
+import { uploadVenueImage } from "@/lib/imageUpload";
+import type { VenueMicrositeConfig } from "@/lib/server/microsite";
 import {
   VenueMicrositeModal,
   type VenueMicrositeTab,
@@ -63,6 +66,7 @@ interface WorkspaceDetail extends WorkspaceRow {
   qrCodes: QrCodeRow[];
   micrositeSummary: {
     themePreset: string;
+    logoUrl?: string | null;
     tagline: string | null;
     heroImageCount: number;
     menuSectionCount: number;
@@ -115,6 +119,20 @@ const STATUS_PILL_CLASSES: Record<string, string> = {
   OPTED_OUT: "border-border bg-muted text-muted-foreground",
 };
 
+const MEDIA_PATH_RE = /^\/api\/media\/[0-9a-f]{64}$/;
+
+function safeLogoSrc(url: string | null | undefined): string | null {
+  if (!url || typeof url !== "string") return null;
+  const trimmed = url.trim();
+  if (MEDIA_PATH_RE.test(trimmed)) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:" ? parsed.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
 const MONTHS = ["", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 export default function ClientWorkspaceHubPage() {
@@ -143,6 +161,7 @@ export default function ClientWorkspaceHubPage() {
   const [testSendAccount, setTestSendAccount] = useState<WhatsAppAccountRow | null>(null);
   const [savingLimits, setSavingLimits] = useState(false);
   const [savingAccountId, setSavingAccountId] = useState<string | null>(null);
+  const [uploadingLogo, setUploadingLogo] = useState(false);
 
   const loadWorkspace = useCallback(
     async (silent = false) => {
@@ -175,6 +194,47 @@ export default function ClientWorkspaceHubPage() {
     },
     [workspaceId]
   );
+
+  const handleLogoUpload = async (file: File | undefined) => {
+    if (!file || !workspace) return;
+    setUploadingLogo(true);
+    setNotice(null);
+    try {
+      const [uploaded, current] = await Promise.all([
+        uploadVenueImage(workspace.id, file),
+        sameOriginJson<{
+          googleReviewUrl: string | null;
+          microsite: VenueMicrositeConfig;
+        }>(`/api/workspaces/${encodeURIComponent(workspace.id)}/microsite`),
+      ]);
+      await sameOriginJson(`/api/workspaces/${encodeURIComponent(workspace.id)}/microsite`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          googleReviewUrl: current.googleReviewUrl,
+          microsite: {
+            ...current.microsite,
+            logoUrl: uploaded.url,
+          },
+        }),
+      });
+      setWorkspace((prev) =>
+        prev
+          ? {
+              ...prev,
+              micrositeSummary: {
+                ...prev.micrositeSummary,
+                logoUrl: uploaded.url,
+              },
+            }
+          : prev
+      );
+      setNotice(`Logo updated for "${workspace.name}".`);
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Failed to upload logo.");
+    } finally {
+      setUploadingLogo(false);
+    }
+  };
 
   const noopClose = useCallback(() => {}, []);
 
@@ -380,10 +440,44 @@ export default function ClientWorkspaceHubPage() {
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-foreground text-background text-sm font-bold">
-              {workspace.name.slice(0, 2).toUpperCase()}
-            </div>
+          <div className="flex items-center gap-3.5 min-w-0">
+            <label
+              className={`group relative flex h-12 w-12 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-2xl border border-border bg-card transition-all hover:border-foreground/30 ${
+                uploadingLogo ? "opacity-60 pointer-events-none" : ""
+              }`}
+              title="Upload client logo"
+            >
+              {safeLogoSrc(workspace.micrositeSummary.logoUrl) ? (
+                <img
+                  src={safeLogoSrc(workspace.micrositeSummary.logoUrl)!}
+                  alt={`${workspace.name} logo`}
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                <div className="flex h-full w-full items-center justify-center bg-foreground text-background text-sm font-bold">
+                  {workspace.name.slice(0, 2).toUpperCase()}
+                </div>
+              )}
+              <span className="absolute inset-0 flex items-center justify-center bg-black/50 text-white opacity-0 transition-opacity group-hover:opacity-100">
+                {uploadingLogo ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Upload className="h-4 w-4" />
+                )}
+              </span>
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                className="hidden"
+                aria-label="Upload client logo"
+                disabled={uploadingLogo}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  handleLogoUpload(file);
+                }}
+              />
+            </label>
             <div className="min-w-0">
               <div className="flex items-center gap-2.5 flex-wrap">
                 <h1 className="text-[26px] font-bold tracking-[-0.03em] text-foreground truncate">
@@ -400,9 +494,25 @@ export default function ClientWorkspaceHubPage() {
                   {workspace.isActive ? "Active" : "Paused"}
                 </Badge>
               </div>
-              <p className="text-xs text-muted-foreground">
-                {workspace.industry} · {workspace.timezone}
-              </p>
+              <div className="flex items-center gap-2 flex-wrap">
+                <p className="text-xs text-muted-foreground">
+                  {workspace.industry} · {workspace.timezone}
+                </p>
+                <label className="cursor-pointer text-[11px] font-medium text-foreground/75 hover:text-foreground underline underline-offset-2">
+                  <span>{uploadingLogo ? "Uploading..." : workspace.micrositeSummary.logoUrl ? "Change logo" : "Upload logo"}</span>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    className="hidden"
+                    disabled={uploadingLogo}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      handleLogoUpload(file);
+                    }}
+                  />
+                </label>
+              </div>
             </div>
           </div>
 
