@@ -76,6 +76,30 @@ export const EMPTY_MICROSITE_CONFIG: VenueMicrositeConfig = {
 };
 
 const PHONE_RE = /^[+\d\s()-]{6,32}$/;
+const MEDIA_PATH_RE = /^\/api\/media\/[0-9a-f]{64}$/;
+
+function sanitizeImageSrc(
+  value: unknown,
+  fieldLabel: string
+): { ok: true; value: string | null } | { ok: false; error: string } {
+  if (value === undefined || value === null || value === '') {
+    return { ok: true, value: null };
+  }
+  if (typeof value !== 'string') {
+    return { ok: false, error: `${fieldLabel} must be an image URL or uploaded photo path.` };
+  }
+  const trimmed = value.trim();
+  if (!trimmed) return { ok: true, value: null };
+  if (MEDIA_PATH_RE.test(trimmed)) {
+    return { ok: true, value: trimmed };
+  }
+  return sanitizeHttpsUrl(trimmed, fieldLabel);
+}
+
+function coerceImageSrc(value: unknown): string | null {
+  const res = sanitizeImageSrc(value, 'image');
+  return res.ok ? res.value : null;
+}
 
 function sanitizeHttpsUrl(
   value: unknown,
@@ -213,7 +237,7 @@ export function validateAndSanitizeMicrosite(
       if (rawUrl === null || rawUrl === undefined || (typeof rawUrl === 'string' && !rawUrl.trim())) {
         continue;
       }
-      const checked = sanitizeHttpsUrl(rawUrl, 'Hero image URL');
+      const checked = sanitizeImageSrc(rawUrl, 'Hero image URL');
       if (!checked.ok) return { ok: false, error: checked.error };
       if (checked.value) heroImages.push(checked.value);
     }
@@ -245,7 +269,7 @@ export function validateAndSanitizeMicrosite(
         const name = asOptionalText(item.name, 100);
         if (!name) continue;
 
-        const imgCheck = sanitizeHttpsUrl(item.imageUrl, `Image URL for "${name}"`);
+        const imgCheck = sanitizeImageSrc(item.imageUrl, `Image URL for "${name}"`);
         if (!imgCheck.ok) return { ok: false, error: imgCheck.error };
 
         const slugInput =
@@ -370,7 +394,7 @@ export function normalizeStoredMicrosite(raw: unknown): VenueMicrositeConfig {
   const heroImages: string[] = [];
   if (Array.isArray(obj.heroImages)) {
     for (const rawUrl of obj.heroImages.slice(0, 5)) {
-      const safe = coerceHttpsUrl(rawUrl);
+      const safe = coerceImageSrc(rawUrl);
       if (safe) heroImages.push(safe);
     }
   }
@@ -397,7 +421,7 @@ export function normalizeStoredMicrosite(raw: unknown): VenueMicrositeConfig {
           description: asOptionalText(item.description, 400),
           price: asOptionalText(item.price, 32),
           tag: asOptionalText(item.tag, 32),
-          imageUrl: coerceHttpsUrl(item.imageUrl),
+          imageUrl: coerceImageSrc(item.imageUrl),
           featured: Boolean(item.featured),
           portions: sanitizeShortStringList(item.portions, 6, 32),
           extras: sanitizeShortStringList(item.extras, 8, 40),

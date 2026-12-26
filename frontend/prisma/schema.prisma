@@ -325,6 +325,7 @@ model ClientWorkspace {
   inboundMessages    InboundMessage[]
   suppressionEntries SuppressionEntry[]
   auditLogs          AuditLog[]
+  media              VenueMedia[]
   createdAt          DateTime          @default(now())
   updatedAt          DateTime          @updatedAt
 
@@ -680,4 +681,16 @@ model AuditLog {
 
   @@index([workspaceId, createdAt])
   @@index([actorUserId, createdAt])
+}
+
+model VenueMedia {
+  sha256      String          @id
+  workspaceId String
+  workspace   ClientWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  mimeType    String
+  sizeBytes   Int
+  data        Bytes
+  createdAt   DateTime        @default(now())
+
+  @@index([workspaceId, createdAt])
 }

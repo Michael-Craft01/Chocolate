@@ -14,10 +14,14 @@ interface DishDetailViewProps {
   item: VenueMenuItem;
 }
 
-function safeHttpsImage(url: string | null | undefined): string | null {
+const MEDIA_PATH_RE = /^\/api\/media\/[0-9a-f]{64}$/;
+
+function safeImageSrc(url: string | null | undefined): string | null {
   if (!url) return null;
+  const trimmed = url.trim();
+  if (MEDIA_PATH_RE.test(trimmed)) return trimmed;
   try {
-    const parsed = new URL(url);
+    const parsed = new URL(trimmed);
     return parsed.protocol === "https:" ? parsed.toString() : null;
   } catch {
     return null;
@@ -41,7 +45,7 @@ export function DishDetailView({
     );
   };
 
-  const imageUrl = safeHttpsImage(item.imageUrl);
+  const imageUrl = safeImageSrc(item.imageUrl);
   const backHref = `/c/${encodeURIComponent(cardCode)}`;
   const claimHref = `/c/${encodeURIComponent(cardCode)}?favorite=${encodeURIComponent(item.name)}`;
 

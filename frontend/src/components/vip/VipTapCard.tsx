@@ -56,6 +56,14 @@ const MONTHS = [
 ];
 
 const PHONE_HREF_RE = /^[+\d\s()-]{6,32}$/;
+const MEDIA_PATH_RE = /^\/api\/media\/[0-9a-f]{64}$/;
+
+function safeImageSrc(url: string | null | undefined): string | null {
+  if (!url || typeof url !== "string") return null;
+  const trimmed = url.trim();
+  if (MEDIA_PATH_RE.test(trimmed)) return trimmed;
+  return safeHttpsHref(trimmed);
+}
 
 function getInitials(name: string): string {
   const parts = name
@@ -135,7 +143,7 @@ export function VipTapCard({
     const seenImgs = new Set<string>();
 
     for (const rawUrl of card.microsite.heroImages) {
-      const safe = safeHttpsHref(rawUrl);
+      const safe = safeImageSrc(rawUrl);
       if (safe && !seenImgs.has(safe)) {
         seenImgs.add(safe);
         list.push({
@@ -148,15 +156,15 @@ export function VipTapCard({
     }
 
     const featuredWithImages = flatDishes.filter(
-      (entry) => entry.item.featured && safeHttpsHref(entry.item.imageUrl)
+      (entry) => entry.item.featured && safeImageSrc(entry.item.imageUrl)
     );
     const otherWithImages = flatDishes.filter(
-      (entry) => !entry.item.featured && safeHttpsHref(entry.item.imageUrl)
+      (entry) => !entry.item.featured && safeImageSrc(entry.item.imageUrl)
     );
 
     for (const entry of [...featuredWithImages, ...otherWithImages]) {
       if (list.length >= 5) break;
-      const safe = safeHttpsHref(entry.item.imageUrl);
+      const safe = safeImageSrc(entry.item.imageUrl);
       if (!safe || seenImgs.has(safe)) continue;
       seenImgs.add(safe);
       list.push({
@@ -673,7 +681,7 @@ export function VipTapCard({
               {visibleDishes.length > 0 ? (
                 <div className="grid grid-cols-2 gap-3.5">
                   {visibleDishes.map(({ sectionTitle, item }) => {
-                    const img = safeHttpsHref(item.imageUrl);
+                    const img = safeImageSrc(item.imageUrl);
                     return (
                       <Link
                         key={item.slug}

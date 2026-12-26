@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { X, Plus, Trash2, Sparkles } from "lucide-react";
+import { X, Plus, Trash2, Sparkles, Upload } from "lucide-react";
 import { sameOriginJson } from "@/lib/api";
+import { uploadVenueImage } from "@/lib/imageUpload";
 import type {
   VenueEventItem,
   VenueMenuItem,
@@ -42,10 +43,14 @@ function createBlankItem(): VenueMenuItem {
   };
 }
 
-function safeHttpsThumb(url: string | null | undefined): string | null {
+const MEDIA_PATH_RE = /^\/api\/media\/[0-9a-f]{64}$/;
+
+function safeThumbSrc(url: string | null | undefined): string | null {
   if (!url) return null;
+  const trimmed = url.trim();
+  if (MEDIA_PATH_RE.test(trimmed)) return trimmed;
   try {
-    const parsed = new URL(url.trim());
+    const parsed = new URL(trimmed);
     return parsed.protocol === "https:" ? parsed.toString() : null;
   } catch {
     return null;
@@ -57,6 +62,8 @@ export function VenueMicrositeModal({ workspace, onClose, onSaved }: Props) {
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [aiBusyKey, setAiBusyKey] = useState<string | null>(null);
+  const [uploadBusyKey, setUploadBusyKey] = useState<string | null>(null);
+  const [heroUrlDraft, setHeroUrlDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -65,7 +72,7 @@ export function VenueMicrositeModal({ workspace, onClose, onSaved }: Props) {
   const [tagline, setTagline] = useState("");
   const [address, setAddress] = useState("");
   const [openingHours, setOpeningHours] = useState("");
-  const [heroImagesText, setHeroImagesText] = useState("");
+  const [heroImages, setHeroImages] = useState<string[]>([]);
   const [menuSections, setMenuSections] = useState<VenueMenuSection[]>([]);
   const [events, setEvents] = useState<VenueEventItem[]>([]);
   const [instagram, setInstagram] = useState("");
@@ -90,7 +97,8 @@ export function VenueMicrositeModal({ workspace, onClose, onSaved }: Props) {
       setTagline(res.microsite.tagline || "");
       setAddress(res.microsite.address || "");
       setOpeningHours(res.microsite.openingHours || "");
-      setHeroImagesText((res.microsite.heroImages || []).join("\n"));
+      setHeroImages(res.microsite.heroImages || []);
+      setHeroUrlDraft("");
       setMenuSections(res.microsite.menuSections || []);
       setEvents(res.microsite.events || []);
       setInstagram(res.microsite.socials.instagram || "");
@@ -214,18 +222,73 @@ export function VenueMicrositeModal({ workspace, onClose, onSaved }: Props) {
     );
   };
 
+  const handleHeroFileUpload = async (file: File | undefined) => {
+    if (!file) return;
+    if (heroImages.length >= 5) {
+      setError("You can add up to 5 hero slideshow photos.");
+      return;
+    }
+    setUploadBusyKey("hero");
+    setError(null);
+    setNotice(null);
+    try {
+      const uploaded = await uploadVenueImage(workspace.id, file);
+      setHeroImages((prev) => (prev.length >= 5 || prev.includes(uploaded.url) ? prev : [...prev, uploaded.url]));
+      setNotice(
+        uploaded.deduplicated
+          ? "Photo already stored (deduplicated by SHA-256 hash) and linked."
+          : `Photo uploaded (${Math.max(1, Math.round(uploaded.sizeBytes / 1024))} KB). Remember to click Save Website.`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to upload hero photo.");
+    } finally {
+      setUploadBusyKey(null);
+    }
+  };
+
+  const handleAddHeroUrl = () => {
+    const trimmed = heroUrlDraft.trim();
+    if (!trimmed) return;
+    if (heroImages.length >= 5) {
+      setError("You can add up to 5 hero slideshow photos.");
+      return;
+    }
+    if (!safeThumbSrc(trimmed)) {
+      setError("Hero photo must be a valid https:// URL or uploaded photo.");
+      return;
+    }
+    setHeroImages((prev) => (prev.includes(trimmed) ? prev : [...prev, trimmed]));
+    setHeroUrlDraft("");
+    setError(null);
+  };
+
+  const handleDishFileUpload = async (sIdx: number, iIdx: number, file: File | undefined) => {
+    if (!file) return;
+    const key = `dish:${sIdx}:${iIdx}`;
+    setUploadBusyKey(key);
+    setError(null);
+    setNotice(null);
+    try {
+      const uploaded = await uploadVenueImage(workspace.id, file);
+      updateMenuItem(sIdx, iIdx, { imageUrl: uploaded.url });
+      setNotice(
+        uploaded.deduplicated
+          ? "Dish photo reused from storage (SHA-256 match). Click Save Website to apply."
+          : `Dish photo uploaded (${Math.max(1, Math.round(uploaded.sizeBytes / 1024))} KB). Click Save Website to apply.`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to upload dish photo.");
+    } finally {
+      setUploadBusyKey(null);
+    }
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
     setError(null);
     setNotice(null);
     try {
-      const heroImages = heroImagesText
-        .split("\n")
-        .map((s) => s.trim())
-        .filter(Boolean)
-        .slice(0, 5);
-
       await sameOriginJson(`/api/workspaces/${encodeURIComponent(workspace.id)}/microsite`, {
         method: "PATCH",
         body: JSON.stringify({
@@ -235,7 +298,7 @@ export function VenueMicrositeModal({ workspace, onClose, onSaved }: Props) {
             tagline: tagline.trim() || null,
             address: address.trim() || null,
             openingHours: openingHours.trim() || null,
-            heroImages,
+            heroImages: heroImages.slice(0, 5),
             menuSections,
             events,
             socials: {
@@ -430,18 +493,79 @@ export function VenueMicrositeModal({ workspace, onClose, onSaved }: Props) {
                       />
                     </label>
 
-                    <label className="space-y-1 block">
-                      <span className="text-xs font-medium text-muted-foreground block">
-                        Hero Slideshow Images (optional, up to 5 HTTPS URLs — one per line)
-                      </span>
-                      <textarea
-                        rows={3}
-                        value={heroImagesText}
-                        onChange={(e) => setHeroImagesText(e.target.value)}
-                        placeholder="https://images.unsplash.com/..."
-                        className="w-full rounded-md border border-input bg-background px-3 py-2 text-xs font-mono"
-                      />
-                    </label>
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-muted-foreground">
+                          Hero Slideshow Photos ({heroImages.length}/5)
+                        </span>
+                        <label
+                          className={`h-8 px-3 rounded-md border border-border bg-background hover:bg-accent text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+                            uploadBusyKey === "hero" || heroImages.length >= 5
+                              ? "opacity-50 pointer-events-none"
+                              : ""
+                          }`}
+                        >
+                          <Upload className="h-3.5 w-3.5 text-primary" />
+                          <span>{uploadBusyKey === "hero" ? "Uploading..." : "Upload Hero Photo"}</span>
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            className="hidden"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              e.target.value = "";
+                              handleHeroFileUpload(file);
+                            }}
+                          />
+                        </label>
+                      </div>
+
+                      {heroImages.length > 0 && (
+                        <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+                          {heroImages.map((src, idx) => {
+                            const thumb = safeThumbSrc(src);
+                            return (
+                              <div
+                                key={`${src}-${idx}`}
+                                className="relative aspect-[4/3] rounded-lg border border-border bg-muted overflow-hidden"
+                              >
+                                {thumb && (
+                                  <img src={thumb} alt="" className="h-full w-full object-cover" />
+                                )}
+                                <button
+                                  type="button"
+                                  aria-label="Remove hero photo"
+                                  onClick={() =>
+                                    setHeroImages((prev) => prev.filter((_, i) => i !== idx))
+                                  }
+                                  className="absolute top-1 right-1 h-5 w-5 rounded-full bg-black/70 text-white flex items-center justify-center cursor-pointer"
+                                >
+                                  <X className="h-3 w-3" />
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="url"
+                          value={heroUrlDraft}
+                          onChange={(e) => setHeroUrlDraft(e.target.value)}
+                          placeholder="Or paste HTTPS image URL..."
+                          className="flex-1 h-8 rounded-md border border-input bg-background px-2.5 text-xs font-mono"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleAddHeroUrl}
+                          disabled={!heroUrlDraft.trim() || heroImages.length >= 5}
+                          className="h-8 px-3 rounded-md border border-border bg-background hover:bg-accent text-xs font-medium disabled:opacity-50 cursor-pointer"
+                        >
+                          Add URL
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 )}
 
@@ -497,8 +621,9 @@ export function VenueMicrositeModal({ workspace, onClose, onSaved }: Props) {
 
                             <div className="space-y-2.5">
                               {section.items.map((item, iIdx) => {
-                                const thumb = safeHttpsThumb(item.imageUrl);
+                                const thumb = safeThumbSrc(item.imageUrl);
                                 const aiKey = `dish:${sIdx}:${iIdx}`;
+                                const uploadKey = `dish:${sIdx}:${iIdx}`;
                                 return (
                                   <div key={iIdx} className="rounded-lg border border-border bg-background p-3 space-y-2.5">
                                     <div className="grid grid-cols-1 sm:grid-cols-[1fr_100px_100px_auto] gap-2">
@@ -536,7 +661,7 @@ export function VenueMicrositeModal({ workspace, onClose, onSaved }: Props) {
                                       </button>
                                     </div>
 
-                                    <div className="flex items-center gap-2">
+                                    <div className="flex flex-wrap items-center gap-2">
                                       <div className="h-[30px] w-[40px] rounded border border-border bg-muted overflow-hidden shrink-0">
                                         {thumb && (
                                           <img
@@ -546,12 +671,34 @@ export function VenueMicrositeModal({ workspace, onClose, onSaved }: Props) {
                                           />
                                         )}
                                       </div>
+                                      <label
+                                        className={`h-8 px-2.5 rounded border border-border bg-background hover:bg-accent text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer ${
+                                          uploadBusyKey === uploadKey
+                                            ? "opacity-50 pointer-events-none"
+                                            : ""
+                                        }`}
+                                      >
+                                        <Upload className="h-3 w-3 text-primary" />
+                                        <span>
+                                          {uploadBusyKey === uploadKey ? "Uploading..." : "Upload"}
+                                        </span>
+                                        <input
+                                          type="file"
+                                          accept="image/jpeg,image/png,image/webp"
+                                          className="hidden"
+                                          onChange={(e) => {
+                                            const file = e.target.files?.[0];
+                                            e.target.value = "";
+                                            handleDishFileUpload(sIdx, iIdx, file);
+                                          }}
+                                        />
+                                      </label>
                                       <input
-                                        type="url"
+                                        type="text"
                                         value={item.imageUrl || ""}
                                         onChange={(e) => updateMenuItem(sIdx, iIdx, { imageUrl: e.target.value })}
-                                        placeholder="Dish photo URL (https://...)"
-                                        className="flex-1 h-8 rounded border border-input bg-background px-2.5 text-xs font-mono"
+                                        placeholder="Photo URL or uploaded hash path"
+                                        className="flex-1 min-w-[160px] h-8 rounded border border-input bg-background px-2.5 text-xs font-mono"
                                       />
                                       <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground shrink-0 cursor-pointer">
                                         <input
