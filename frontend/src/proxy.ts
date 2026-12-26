@@ -38,16 +38,23 @@ export async function proxy(request: NextRequest) {
   const url = request.nextUrl.clone()
 
   // 1. Protect Dashboard & Internal Routes
-  const isInternalPath = 
-    url.pathname.startsWith('/dashboard') || 
-    url.pathname.startsWith('/campaigns') || 
-    url.pathname.startsWith('/leads') || 
-    url.pathname.startsWith('/billing') || 
+  const isInternalPath =
+    url.pathname.startsWith('/dashboard') ||
+    url.pathname.startsWith('/campaigns') ||
+    url.pathname.startsWith('/leads') ||
+    url.pathname.startsWith('/billing') ||
     url.pathname.startsWith('/settings') ||
     url.pathname.startsWith('/profile') ||
-    url.pathname.startsWith('/onboarding')
+    url.pathname.startsWith('/onboarding') ||
+    url.pathname.startsWith('/admin')
 
   if (isInternalPath && !user) {
+    if (url.pathname.startsWith('/admin')) {
+      const nextTarget = `${url.pathname}${url.search}`
+      url.pathname = '/login'
+      url.search = `?next=${encodeURIComponent(nextTarget)}`
+      return NextResponse.redirect(url)
+    }
     url.pathname = '/' // Redirect to home page as requested
     return NextResponse.redirect(url)
   }

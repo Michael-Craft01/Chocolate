@@ -2,19 +2,20 @@
 
 import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
-import { 
-  Home, Shield, Compass, Settings, LogOut, Sun, Moon, Menu, X 
+import {
+  Home, Shield, Compass, Settings, SlidersHorizontal, LogOut, Sun, Moon, Menu, X
 } from "lucide-react";
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { createClient } from "@/lib/supabase";
+import { sameOriginJson } from "@/lib/api";
 
 function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-const navItems = [
+const baseNavItems = [
   { name: "Dashboard", href: "/dashboard", icon: Home },
   { name: "Campaigns", href: "/campaigns", icon: Compass },
   { name: "Leads", href: "/leads", icon: Shield },
@@ -24,14 +25,41 @@ const navItems = [
 export function Sidebar() {
   const router = useRouter();
   const pathname = usePathname();
-  const supabase = createClient();
+  const supabase = useMemo(() => createClient(), []);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [userEmail, setUserEmail] = useState<string | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
 
   useEffect(() => {
     const activeTheme = document.documentElement.classList.contains("dark") ? "dark" : "light";
     setTheme(activeTheme);
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    sameOriginJson<{ email?: string | null; role?: string }>("/api/me")
+      .then((me) => {
+        if (!active) return;
+        setUserEmail(me.email ?? null);
+        setIsAdmin(me.role === "ADMIN");
+      })
+      .catch(() => {
+        // Fallback to Supabase auth email only; never grant admin client-side without DB role.
+        supabase.auth.getUser().then(({ data }) => {
+          if (active && data.user?.email) {
+            setUserEmail(data.user.email);
+          }
+        });
+      });
+    return () => {
+      active = false;
+    };
+  }, [supabase]);
+
+  const navItems = isAdmin
+    ? [...baseNavItems, { name: "Admin", href: "/admin", icon: SlidersHorizontal }]
+    : baseNavItems;
 
   const toggleTheme = () => {
     const nextTheme = theme === "dark" ? "light" : "dark";
@@ -137,7 +165,6 @@ export function Sidebar() {
           <div className="px-3 py-2">
             <Link href="/dashboard" className="flex items-center gap-2">
               <span className="font-bold text-base tracking-tight text-foreground">HyprLead</span>
-              <span className="text-[10px] px-1.5 py-0.5 rounded border border-border font-mono text-muted-foreground">Open</span>
             </Link>
           </div>
 
@@ -166,6 +193,16 @@ export function Sidebar() {
         </div>
 
         <div className="space-y-2 border-t border-border pt-4">
+          {userEmail && (
+            <div className="px-3 pb-1">
+              <p className="text-[11px] text-muted-foreground truncate" title={userEmail}>
+                {userEmail}
+              </p>
+              {isAdmin && (
+                <p className="text-[10px] font-medium text-foreground">Administrator</p>
+              )}
+            </div>
+          )}
           <div className="flex items-center justify-between px-3 py-1">
             <span className="text-xs text-muted-foreground font-medium">Theme</span>
             <button

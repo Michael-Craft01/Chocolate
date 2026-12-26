@@ -1,9 +1,13 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { usePathname } from "next/navigation";
 import { Sparkles, Sun, Moon } from "lucide-react";
 
+const TOUR_PATHS = ["/dashboard", "/campaigns", "/leads"];
+
 export function TopControls() {
+  const pathname = usePathname();
   const [theme, setTheme] = useState<"dark" | "light">("dark");
 
   useEffect(() => {
@@ -29,26 +33,33 @@ export function TopControls() {
     window.location.reload();
   };
 
-  return (
-    <div className="absolute top-6 right-6 md:right-10 flex items-center gap-2 z-50">
-      <button 
-        onClick={restartTour} 
-        className="h-9 px-3 rounded-md border border-border bg-background hover:bg-muted text-xs font-medium text-foreground flex items-center gap-2 transition-colors cursor-pointer"
-        title="Restart Tour"
-      >
-        <Sparkles className="h-3.5 w-3.5 text-foreground" />
-        <span className="hidden sm:inline">Tour</span>
-      </button>
+  const showTour = TOUR_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
 
-      <button 
+  return (
+    <div className="flex items-center justify-end gap-2 mb-4">
+      {showTour && (
+        <button
+          type="button"
+          onClick={restartTour}
+          className="h-8 px-2.5 rounded-md border border-border bg-background hover:bg-muted text-xs font-medium text-muted-foreground hover:text-foreground flex items-center gap-1.5 transition-colors cursor-pointer"
+          title="Restart Tour"
+        >
+          <Sparkles className="h-3.5 w-3.5" />
+          <span>Tour</span>
+        </button>
+      )}
+
+      <button
+        type="button"
         onClick={toggleTheme}
-        className="h-9 w-9 rounded-md border border-border bg-background hover:bg-muted text-foreground flex items-center justify-center transition-colors cursor-pointer"
+        className="h-8 w-8 rounded-md border border-border bg-background hover:bg-muted text-foreground flex items-center justify-center transition-colors cursor-pointer"
         title={theme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
+        aria-label="Toggle theme"
       >
         {theme === "dark" ? (
-          <Sun className="h-4 w-4 text-foreground" />
+          <Sun className="h-3.5 w-3.5" />
         ) : (
-          <Moon className="h-4 w-4 text-foreground" />
+          <Moon className="h-3.5 w-3.5" />
         )}
       </button>
     </div>

@@ -2,11 +2,12 @@
 
 import { useEffect, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
-import { authJson, ApiAuthError } from "@/lib/api";
+import { sameOriginJson, ApiRequestError } from "@/lib/api";
 
 type UserContext = {
   id: string;
   email: string;
+  role?: string;
   paymentStatus: string;
   tier: string;
 };
@@ -19,18 +20,19 @@ export function SubscriptionGuard({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let isMounted = true;
 
-    async function checkSubscription() {
+    async function checkSession() {
       try {
-        await authJson<UserContext>("/api/me");
-        if (isMounted) {
-          if (pathname.startsWith("/billing")) {
-            router.replace("/dashboard");
-          }
+        await sameOriginJson<UserContext>("/api/me");
+        if (isMounted && pathname.startsWith("/billing")) {
+          router.replace("/dashboard");
         }
       } catch (err) {
-        // If 401 Unauthorized occurs, redirect to landing
-        if (err instanceof ApiAuthError) {
-          router.push("/");
+        if (err instanceof ApiRequestError && err.status === 401) {
+          if (pathname.startsWith("/admin")) {
+            router.replace(`/login?next=${encodeURIComponent(pathname)}`);
+          } else {
+            router.push("/");
+          }
         }
       } finally {
         if (isMounted) {
@@ -39,7 +41,7 @@ export function SubscriptionGuard({ children }: { children: React.ReactNode }) {
       }
     }
 
-    checkSubscription();
+    checkSession();
 
     return () => {
       isMounted = false;

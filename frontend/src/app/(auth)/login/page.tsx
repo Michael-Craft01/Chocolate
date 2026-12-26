@@ -61,7 +61,11 @@ function LoginForm() {
   const searchParams = useSearchParams();
   const supabase = createClient();
 
-  const next = searchParams.get("next") || "/dashboard";
+  const rawNext = searchParams.get("next") || "/dashboard";
+  const next =
+    rawNext.startsWith("/") && !rawNext.startsWith("//") && !rawNext.startsWith("/\\")
+      ? rawNext
+      : "/dashboard";
   const authError = searchParams.get("error");
 
   useEffect(() => {

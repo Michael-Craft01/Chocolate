@@ -113,8 +113,8 @@ export default function DashboardPage() {
               <span className="text-xs font-medium text-muted-foreground">Engine Status</span>
               <Activity className="h-4 w-4 text-muted-foreground" />
             </div>
-            <p className="text-2xl font-bold tracking-tight text-foreground">Unmetered</p>
-            <p className="text-xs text-muted-foreground">Open platform access</p>
+            <p className="text-2xl font-bold tracking-tight text-foreground">Active</p>
+            <p className="text-xs text-muted-foreground">Agency-managed outreach</p>
           </div>
         </div>
       </section>
