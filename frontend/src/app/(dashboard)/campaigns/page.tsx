@@ -7,7 +7,7 @@ import {
   Settings, RefreshCw, Search, ArrowRight, Info
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { authJson } from "@/lib/api";
+import { authJson, sameOriginJson } from "@/lib/api";
 import { fetchCampaigns as fetchCampaignList, updateCampaignStatus, deleteCampaign } from "@/lib/services/campaigns";
 import { runCampaignCycle } from "@/lib/services/cycles";
 import type { Campaign } from "@/lib/types";
@@ -31,6 +31,7 @@ export default function CampaignsPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"ALL" | Campaign["status"]>("ALL");
   const [triggering, setTriggering] = useState<string | null>(null);
+  const [dispatchingVip, setDispatchingVip] = useState<string | null>(null);
   const [briefs, setBriefs] = useState<Record<string, string>>({});
   const [loadingBrief, setLoadingBrief] = useState<string | null>(null);
 
@@ -102,6 +103,30 @@ export default function CampaignsPage() {
       toast.error(err.message || "Failed to trigger search.");
     } finally {
       setTriggering(null);
+    }
+  };
+
+  const handleDispatchVip = async (id: string) => {
+    setDispatchingVip(id);
+    try {
+      const res = await sameOriginJson<{
+        workspaceName: string;
+        queuedCount: number;
+        pendingApprovalCount: number;
+        alreadyQueuedCount: number;
+        skippedSuppressedCount: number;
+      }>(`/api/campaigns/${encodeURIComponent(id)}/dispatch-vip`, { method: "POST" });
+
+      const parts = [`${res.queuedCount} queued`];
+      if (res.pendingApprovalCount > 0) parts.push(`${res.pendingApprovalCount} pending approval`);
+      if (res.alreadyQueuedCount > 0) parts.push(`${res.alreadyQueuedCount} already queued`);
+      if (res.skippedSuppressedCount > 0) parts.push(`${res.skippedSuppressedCount} suppressed`);
+      toast.success(`VIP outreach (${res.workspaceName}): ${parts.join(", ")}.`);
+      fetchCampaigns(true);
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to queue VIP outreach.");
+    } finally {
+      setDispatchingVip(null);
     }
   };
 
@@ -201,7 +226,7 @@ export default function CampaignsPage() {
             >
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="space-y-1 min-w-0">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <h2 className="text-base font-semibold text-foreground truncate">{c.name}</h2>
                     <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium border ${
                       c.status === 'ACTIVE' 
@@ -210,13 +235,32 @@ export default function CampaignsPage() {
                     }`}>
                       {c.status}
                     </span>
+                    <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium border border-border text-muted-foreground">
+                      {c.audienceSource === "VIP_ONLY"
+                        ? "VIP Club"
+                        : c.audienceSource === "BOTH"
+                        ? "New + VIP Club"
+                        : "New Leads"}
+                    </span>
                   </div>
                   <p className="text-xs text-muted-foreground truncate">
+                    {c.workspace?.name ? `${c.workspace.name} • ` : ""}
                     {c.industries.join(", ") || "General"} • {c.locations.join(", ") || "All Locations"}
                   </p>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {c.workspaceId && (c.audienceSource === "VIP_ONLY" || c.audienceSource === "BOTH") && (
+                    <button
+                      type="button"
+                      onClick={() => handleDispatchVip(c.id)}
+                      disabled={dispatchingVip === c.id}
+                      className="h-8 px-3 rounded-md border border-border bg-background hover:bg-accent disabled:opacity-50 text-xs font-medium text-foreground transition-colors cursor-pointer"
+                    >
+                      {dispatchingVip === c.id ? "Queuing..." : "Queue VIP Outreach"}
+                    </button>
+                  )}
+
                   <button
                     onClick={() => handleRunCycle(c.id)}
                     disabled={triggering === c.id || c.status !== 'ACTIVE'}

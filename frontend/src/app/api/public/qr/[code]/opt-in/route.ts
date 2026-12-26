@@ -139,11 +139,20 @@ export async function POST(
             });
           }
 
+          const hasDishes =
+            parsed.data.favoriteDishes !== undefined && parsed.data.favoriteDishes.length > 0;
+          const hasReviewNote =
+            parsed.data.reviewNote !== undefined && parsed.data.reviewNote !== null;
+
           const subscriber = await tx.subscriber.upsert({
             where: { workspaceId_phoneE164: { workspaceId: qr.workspace.id, phoneE164 } },
             update: {
               firstName,
+              ...(parsed.data.fullName ? { fullName: parsed.data.fullName } : {}),
               ...(parsed.data.birthdayMonth !== undefined ? { birthdayMonth: parsed.data.birthdayMonth } : {}),
+              ...(hasDishes ? { favoriteDishes: parsed.data.favoriteDishes } : {}),
+              ...(parsed.data.reviewRating !== undefined ? { reviewRating: parsed.data.reviewRating } : {}),
+              ...(hasReviewNote ? { reviewNote: parsed.data.reviewNote } : {}),
               consentStatus: 'OPTED_IN',
               consentTimestamp: now,
               consentSource: `qr:${qr.code}`,
@@ -155,8 +164,12 @@ export async function POST(
               workspaceId: qr.workspace.id,
               qrCodeId: qr.id,
               firstName,
+              fullName: parsed.data.fullName ?? firstName,
               phoneE164,
               birthdayMonth: parsed.data.birthdayMonth ?? null,
+              favoriteDishes: parsed.data.favoriteDishes ?? [],
+              reviewRating: parsed.data.reviewRating ?? null,
+              reviewNote: parsed.data.reviewNote ?? null,
               consentStatus: 'OPTED_IN',
               consentTimestamp: now,
               consentSource: `qr:${qr.code}`,

@@ -83,12 +83,19 @@ model Profile {
   updatedAt          DateTime @updatedAt
 }
 
+enum CampaignAudienceSource {
+  DISCOVERY_ONLY
+  VIP_ONLY
+  BOTH
+}
+
 model Campaign {
-  id                 String           @id @default(cuid())
+  id                 String                 @id @default(cuid())
   userId             String
-  user               User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user               User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
   workspaceId        String?
-  workspace          ClientWorkspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+  workspace          ClientWorkspace?       @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+  audienceSource     CampaignAudienceSource @default(DISCOVERY_ONLY)
   name               String
   status             CampaignStatus   @default(ACTIVE)
   
@@ -415,8 +422,12 @@ model Subscriber {
   qrCodeId           String?
   qrCode             QrCode?           @relation(fields: [qrCodeId], references: [id], onDelete: SetNull)
   firstName          String
+  fullName           String?
   phoneE164          String            // Normalized E.164
   birthdayMonth      Int?              // 1-12, optional
+  favoriteDishes     String[]          @default([])
+  reviewRating       Int?              // 1-5, optional
+  reviewNote         String?           @db.Text
   tags               String[]          @default([])
   consentStatus      ConsentStatus     @default(OPTED_IN)
   consentTimestamp   DateTime          @default(now())

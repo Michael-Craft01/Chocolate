@@ -24,8 +24,17 @@ export interface Stats {
   latestCycle?: CycleRun | null;
 }
 
+export type CampaignAudienceSource = "DISCOVERY_ONLY" | "VIP_ONLY" | "BOTH";
+
 export interface Campaign {
   id: string;
+  workspaceId?: string | null;
+  audienceSource?: CampaignAudienceSource;
+  workspace?: {
+    id: string;
+    name: string;
+    slug: string;
+  } | null;
   name: string;
   status: "ACTIVE" | "PAUSED" | "EXHAUSTED";
   senderName: string;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { 
     Briefcase,
     Compass,
@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useRouter } from "next/navigation";
-import { authJson, ApiRequestError } from "@/lib/api";
+import { sameOriginJson, ApiRequestError } from "@/lib/api";
 import { createCampaign, updateCampaign } from "@/lib/services/campaigns";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -28,13 +28,41 @@ interface CampaignFormProps {
     campaignId?: string;
 }
 
+interface AccessibleWorkspace {
+    id: string;
+    name: string;
+    slug: string;
+    optedInSubscriberCount: number;
+}
+
+const AUDIENCE_OPTIONS = [
+    {
+        value: "DISCOVERY_ONLY" as const,
+        label: "New Leads Only",
+        hint: "Discover & contact new business leads",
+    },
+    {
+        value: "VIP_ONLY" as const,
+        label: "VIP Club Leads",
+        hint: "Personalised outreach to NFC/QR guests",
+    },
+    {
+        value: "BOTH" as const,
+        label: "New Leads + VIP Club",
+        hint: "Reach both new prospects & VIP guests",
+    },
+];
+
 export function CampaignForm({ initialData, isEdit, campaignId }: CampaignFormProps) {
     const router = useRouter();
     const [loading, setLoading] = useState(false);
     const [isModalOpen, setIsModalOpen] = useState(false);
+    const [workspaces, setWorkspaces] = useState<AccessibleWorkspace[]>([]);
     
     const [campaign, setCampaign] = useState({
         name: initialData?.name || "",
+        workspaceId: initialData?.workspaceId || "",
+        audienceSource: (initialData?.audienceSource || "DISCOVERY_ONLY") as "DISCOVERY_ONLY" | "VIP_ONLY" | "BOTH",
         senderName: initialData?.senderName || "",
         senderRole: initialData?.senderRole || "",
         companyName: initialData?.companyName || "",
@@ -51,6 +79,26 @@ export function CampaignForm({ initialData, isEdit, campaignId }: CampaignFormPr
         targetBusinessSize: initialData?.targetBusinessSize || "ANY",
         assignedSources: initialData?.assignedSources || [],
     });
+
+    useEffect(() => {
+        let active = true;
+        sameOriginJson<AccessibleWorkspace[]>("/api/workspaces/mine")
+            .then((list) => {
+                if (!active || !Array.isArray(list)) return;
+                setWorkspaces(list);
+                setCampaign((prev) =>
+                    prev.workspaceId || list.length !== 1
+                        ? prev
+                        : { ...prev, workspaceId: list[0].id }
+                );
+            })
+            .catch(() => {
+                // Non-blocking: discovery-only campaigns still work without workspaces.
+            });
+        return () => {
+            active = false;
+        };
+    }, []);
 
     const campaignSteps: StepConfig[] = [
         {
@@ -208,6 +256,11 @@ export function CampaignForm({ initialData, isEdit, campaignId }: CampaignFormPr
             return;
         }
 
+        if ((campaign.audienceSource === "VIP_ONLY" || campaign.audienceSource === "BOTH") && !campaign.workspaceId) {
+            toast.error("Client workspace required", { description: "Select a client workspace to include VIP Club leads." });
+            return;
+        }
+
         let cleanCtaLink = campaign.ctaLink.trim();
         if (cleanCtaLink) {
             if (!/^https?:\/\//i.test(cleanCtaLink)) {
@@ -224,6 +277,8 @@ export function CampaignForm({ initialData, isEdit, campaignId }: CampaignFormPr
  
             const payload: any = {
                 name: campaign.name.trim() || `${campaign.productName} Launch`,
+                workspaceId: campaign.workspaceId || null,
+                audienceSource: campaign.audienceSource,
                 senderName: campaign.senderName.trim(),
                 senderRole: campaign.senderRole.trim(),
                 companyName: campaign.companyName.trim(),
@@ -312,6 +367,73 @@ export function CampaignForm({ initialData, isEdit, campaignId }: CampaignFormPr
                     </button>
                 </div>
  
+                {/* Outreach Audience & Client Workspace */}
+                <div className="rounded-lg border border-border bg-card p-5 space-y-4 relative">
+                    <div className="space-y-0.5">
+                        <span className="text-xs font-semibold text-foreground block">Outreach Audience</span>
+                        <p className="text-xs text-muted-foreground">
+                            Choose whether this campaign targets new discovered leads, your NFC/QR VIP Club guests, or both.
+                        </p>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        {AUDIENCE_OPTIONS.map((option) => {
+                            const selected = campaign.audienceSource === option.value;
+                            return (
+                                <button
+                                    key={option.value}
+                                    type="button"
+                                    onClick={() => setCampaign((prev) => ({ ...prev, audienceSource: option.value }))}
+                                    className={cn(
+                                        "rounded-lg border p-3 text-left transition-colors cursor-pointer",
+                                        selected
+                                            ? "border-primary bg-primary text-primary-foreground"
+                                            : "border-border bg-background text-foreground hover:bg-accent"
+                                    )}
+                                >
+                                    <span className="text-xs font-semibold block">{option.label}</span>
+                                    <span
+                                        className={cn(
+                                            "text-[11px] block mt-0.5",
+                                            selected ? "text-primary-foreground/80" : "text-muted-foreground"
+                                        )}
+                                    >
+                                        {option.hint}
+                                    </span>
+                                </button>
+                            );
+                        })}
+                    </div>
+
+                    {(workspaces.length > 0 || campaign.audienceSource !== "DISCOVERY_ONLY") && (
+                        <div className="space-y-1.5 pt-1">
+                            <label htmlFor="campaign-workspace" className="text-xs font-medium text-muted-foreground block">
+                                Client Workspace{" "}
+                                {campaign.audienceSource !== "DISCOVERY_ONLY" ? "(required for VIP Club)" : "(optional)"}
+                            </label>
+                            {workspaces.length > 0 ? (
+                                <select
+                                    id="campaign-workspace"
+                                    value={campaign.workspaceId}
+                                    onChange={(e) => setCampaign((prev) => ({ ...prev, workspaceId: e.target.value }))}
+                                    className="w-full h-10 rounded-md border border-input bg-background px-3 text-sm text-foreground"
+                                >
+                                    <option value="">No workspace linked</option>
+                                    {workspaces.map((ws) => (
+                                        <option key={ws.id} value={ws.id}>
+                                            {ws.name} ({ws.optedInSubscriberCount} opted-in VIP guest{ws.optedInSubscriberCount === 1 ? "" : "s"})
+                                        </option>
+                                    ))}
+                                </select>
+                            ) : (
+                                <p className="text-xs text-muted-foreground">
+                                    No client workspaces found yet. Create one in Admin Controls to include NFC/QR VIP Club guests.
+                                </p>
+                            )}
+                        </div>
+                    )}
+                </div>
+
                 {/* Configuration Preview Grid */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-8 pt-2 relative">
                     <div className="space-y-4">

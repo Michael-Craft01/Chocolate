@@ -419,14 +419,40 @@ export function validateUpdateQrCode(raw: Record<string, unknown>): ValidationRe
 
 export interface PublicOptInInput {
   firstName: string;
+  fullName: string | null;
   phone: string;
   birthdayMonth: number | null | undefined;
+  favoriteDishes: string[] | undefined;
+  reviewRating: number | null | undefined;
+  reviewNote: string | null | undefined;
   consentAccepted: true;
 }
 
 export function validatePublicOptIn(raw: Record<string, unknown>): ValidationResult<PublicOptInInput> {
-  const firstName = asTrimmedString(raw.firstName);
-  if (!firstName || firstName.length > 80) return { ok: false, error: 'Please enter your first name.' };
+  const rawFullName = asTrimmedString(raw.fullName);
+  const rawFirstName = asTrimmedString(raw.firstName);
+
+  let fullName: string | null = null;
+  let firstName = '';
+
+  if (rawFullName) {
+    if (rawFullName.length > 120) {
+      return { ok: false, error: 'Full name must be 120 characters or fewer.' };
+    }
+    fullName = rawFullName;
+    const token = rawFullName.split(/\s+/)[0] || '';
+    firstName = token.slice(0, 80);
+  } else if (rawFirstName) {
+    if (rawFirstName.length > 80) {
+      return { ok: false, error: 'Please enter a valid name.' };
+    }
+    firstName = rawFirstName;
+    fullName = rawFirstName;
+  }
+
+  if (!firstName) {
+    return { ok: false, error: 'Please enter your full name.' };
+  }
 
   const phone = asTrimmedString(raw.phone);
   if (!phone || phone.length < 6 || phone.length > 32) return { ok: false, error: 'Please enter a valid WhatsApp number.' };
@@ -438,11 +464,66 @@ export function validatePublicOptIn(raw: Record<string, unknown>): ValidationRes
     birthdayMonth = parsed;
   }
 
+  let favoriteDishes: string[] | undefined = undefined;
+  if (raw.favoriteDishes !== undefined && raw.favoriteDishes !== null) {
+    if (!Array.isArray(raw.favoriteDishes)) {
+      return { ok: false, error: 'Favourite dishes must be a list.' };
+    }
+    const cleaned: string[] = [];
+    for (const item of raw.favoriteDishes) {
+      if (typeof item !== 'string') continue;
+      const trimmed = item.trim();
+      if (!trimmed) continue;
+      if (trimmed.length > 60) {
+        return { ok: false, error: 'Each favourite dish must be 60 characters or fewer.' };
+      }
+      cleaned.push(trimmed);
+    }
+    if (cleaned.length > 3) {
+      return { ok: false, error: 'Please list up to 3 favourite dishes.' };
+    }
+    favoriteDishes = cleaned;
+  }
+
+  let reviewRating: number | null | undefined = undefined;
+  if (raw.reviewRating !== undefined && raw.reviewRating !== null && raw.reviewRating !== '') {
+    const parsed = asIntInRange(raw.reviewRating, 1, 5);
+    if (parsed === undefined) return { ok: false, error: 'Rating must be between 1 and 5.' };
+    reviewRating = parsed;
+  }
+
+  let reviewNote: string | null | undefined = undefined;
+  if (raw.reviewNote !== undefined) {
+    if (raw.reviewNote === null || raw.reviewNote === '') {
+      reviewNote = null;
+    } else if (typeof raw.reviewNote === 'string') {
+      const trimmed = raw.reviewNote.trim();
+      if (trimmed.length > 600) {
+        return { ok: false, error: 'Review note must be 600 characters or fewer.' };
+      }
+      reviewNote = trimmed || null;
+    } else {
+      return { ok: false, error: 'Review note must be text.' };
+    }
+  }
+
   if (raw.consentAccepted !== true) {
     return { ok: false, error: 'Please accept WhatsApp messaging consent to join.' };
   }
 
-  return { ok: true, data: { firstName, phone, birthdayMonth, consentAccepted: true } };
+  return {
+    ok: true,
+    data: {
+      firstName,
+      fullName,
+      phone,
+      birthdayMonth,
+      favoriteDishes,
+      reviewRating,
+      reviewNote,
+      consentAccepted: true,
+    },
+  };
 }
 
 export interface SendTestMessageInput {
