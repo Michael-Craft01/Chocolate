@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Calendar, Clock, MapPin, Search, Share2, Tag, UtensilsCrossed } from "lucide-react";
+import { Calendar, Clock, Download, MapPin, Search, Share2, Tag, UtensilsCrossed } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -34,6 +34,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import type { VenueMenuItem, VenueMicrositeConfig } from "@/lib/server/microsite";
 import { formatEditorialTitle, getVenueTheme } from "./venueThemes";
+import { downloadMemberPassPng } from "./passCardExport";
 
 export interface PublicQrPayload {
   code: string;
@@ -174,6 +175,9 @@ export function VipTapCard({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [result, setResult] = useState<OptInResult | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [savingPng, setSavingPng] = useState(false);
+  const [savedPng, setSavedPng] = useState(false);
+  const [pngError, setPngError] = useState<string | null>(null);
 
   const touchStartX = useRef<number | null>(null);
   const autoOpenedRef = useRef(false);
@@ -451,6 +455,32 @@ export function VipTapCard({
     }
   };
 
+  const handleSavePassPng = async () => {
+    if (!result || savingPng) return;
+    setSavingPng(true);
+    setPngError(null);
+    try {
+      await downloadMemberPassPng({
+        workspaceName: formatEditorialTitle(result.workspaceName),
+        tagline: taglineDisplay,
+        logoUrl: venueLogoUrl,
+        initials,
+        firstName: result.firstName,
+        perkTitle: result.perkTitle,
+        voucherCode: result.voucherCode,
+        cardBg: theme.cardDarkBg,
+        cardText: theme.cardDarkText,
+        cardMuted: theme.cardDarkMuted,
+      });
+      setSavedPng(true);
+      window.setTimeout(() => setSavedPng(false), 2200);
+    } catch {
+      setPngError("Could not save PNG on this device. You can take a screenshot or copy your code.");
+    } finally {
+      setSavingPng(false);
+    }
+  };
+
   const handleReset = () => {
     try {
       window.sessionStorage.removeItem(storageKey);
@@ -631,86 +661,167 @@ export function VipTapCard({
 
   if (result && showPass) {
     const passReviewUrl = safeHttpsHref(result.googleReviewUrl);
+    const passVenueName = formatEditorialTitle(result.workspaceName);
 
     return (
       <main
         className="min-h-screen flex items-center justify-center px-4 py-8 font-sans antialiased"
         style={rootVars}
       >
-        <Card
-          className="w-full max-w-[420px] overflow-hidden rounded-[26px] border py-0 gap-0 shadow-[0_20px_60px_-24px_rgba(0,0,0,0.14)]"
-          style={surfaceCardStyle}
-        >
-          <CardHeader
-            className="border-b p-6 text-center items-center gap-3"
-            style={obsidianCardStyle}
+        <div className="w-full max-w-[420px] space-y-4">
+          {/* Header summary */}
+          <div className="text-center space-y-1">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+              {result.alreadyIssued ? "Active Member Pass" : "You’re In"}
+            </p>
+            <h1 className="text-[24px] font-bold tracking-[-0.03em] leading-tight text-foreground">
+              Welcome, {result.firstName}
+            </h1>
+          </div>
+
+          {/* Visual Branded Membership Passcard */}
+          <div
+            className="relative overflow-hidden rounded-[24px] border shadow-[0_24px_60px_-22px_rgba(0,0,0,0.42)]"
+            style={{
+              background:
+                `radial-gradient(90% 80% at 88% 8%, rgba(255,255,255,0.14) 0%, rgba(255,255,255,0.03) 45%, transparent 72%), ` +
+                `radial-gradient(75% 75% at 10% 96%, rgba(234,88,12,0.14) 0%, transparent 65%), ` +
+                `linear-gradient(145deg, ${theme.cardDarkBg} 0%, #1C1C21 55%, #0F0F12 100%)`,
+              borderColor: "rgba(255,255,255,0.14)",
+              color: theme.cardDarkText,
+            }}
           >
-            {venueLogoUrl ? (
-              <img
-                src={venueLogoUrl}
-                alt={`${formatEditorialTitle(result.workspaceName)} logo`}
-                className="h-12 w-12 rounded-xl border border-white/15 bg-white/10 object-cover"
-              />
-            ) : (
-              <div
-                className="flex h-11 w-11 items-center justify-center rounded-xl border text-sm font-bold tracking-tight"
-                style={{
-                  borderColor: "rgba(255,255,255,0.14)",
-                  backgroundColor: "rgba(255,255,255,0.08)",
-                  color: theme.cardDarkText,
-                }}
-                aria-hidden="true"
-              >
-                {initials}
+            {/* Upper Brand + Perk Section */}
+            <div className="p-6 pb-5 space-y-6">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  {venueLogoUrl ? (
+                    <img
+                      src={venueLogoUrl}
+                      alt={`${passVenueName} logo`}
+                      className="h-12 w-12 shrink-0 rounded-2xl border border-white/15 bg-white/10 object-cover"
+                    />
+                  ) : (
+                    <div
+                      className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-white/15 bg-white/10 text-sm font-bold tracking-tight"
+                      style={{ color: theme.cardDarkText }}
+                      aria-hidden="true"
+                    >
+                      {initials}
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <p
+                      className="text-[16px] font-bold tracking-[-0.02em] leading-tight truncate"
+                      style={{ color: theme.cardDarkText }}
+                    >
+                      {passVenueName}
+                    </p>
+                    <p
+                      className="text-[11.5px] leading-tight truncate pt-0.5"
+                      style={{ color: theme.cardDarkMuted }}
+                    >
+                      {taglineDisplay || "Digital Member Pass"}
+                    </p>
+                  </div>
+                </div>
+
+                <span className="shrink-0 rounded-full border border-white/18 bg-white/10 px-2.5 py-1 text-[9.5px] font-semibold uppercase tracking-[0.14em] text-white/90">
+                  Member Pass
+                </span>
               </div>
-            )}
-            <div className="space-y-1">
-              <p
-                className="text-[11px] font-medium uppercase tracking-[0.14em]"
-                style={{ color: theme.cardDarkMuted }}
-              >
-                {formatEditorialTitle(result.workspaceName)}
-              </p>
-              <CardTitle
-                className="text-[26px] font-bold tracking-[-0.03em] leading-tight"
-                style={{ color: theme.cardDarkText }}
-              >
-                Welcome, {result.firstName}
-              </CardTitle>
-              <CardDescription
-                className="text-xs leading-relaxed"
-                style={{ color: theme.cardDarkMuted }}
-              >
-                {result.alreadyIssued
-                  ? "Your active member pass is ready below."
-                  : "Present this pass to your server to redeem."}
-              </CardDescription>
-            </div>
-          </CardHeader>
 
-          <CardContent className="p-6 space-y-4">
-            <div
-              className="rounded-[18px] border p-5 text-center space-y-2.5"
-              style={subtleTileStyle}
+              <div className="space-y-1.5">
+                <p
+                  className="text-[10px] font-semibold uppercase tracking-[0.16em]"
+                  style={{ color: theme.cardDarkMuted }}
+                >
+                  Unlocked Perk
+                </p>
+                <p
+                  className="text-[22px] font-bold tracking-[-0.025em] leading-[1.15]"
+                  style={{ color: "#FFFFFF" }}
+                >
+                  {result.perkTitle}
+                </p>
+                <p className="text-xs text-white/70">Issued to {result.firstName}</p>
+              </div>
+            </div>
+
+            {/* Perforated Stub Divider with Side Notches */}
+            <div className="relative flex items-center">
+              <span
+                className="absolute -left-2.5 h-5 w-5 rounded-full"
+                style={{ background: theme.pageBackdrop }}
+                aria-hidden="true"
+              />
+              <div className="w-full border-t border-dashed border-white/20 mx-5" />
+              <span
+                className="absolute -right-2.5 h-5 w-5 rounded-full"
+                style={{ background: theme.pageBackdrop }}
+                aria-hidden="true"
+              />
+            </div>
+
+            {/* Lower Voucher Stub */}
+            <div className="px-6 py-5 flex items-center justify-between gap-3">
+              <div className="min-w-0 space-y-0.5">
+                <p
+                  className="text-[10px] font-semibold uppercase tracking-[0.16em]"
+                  style={{ color: theme.cardDarkMuted }}
+                >
+                  Voucher Code
+                </p>
+                <p className="text-[24px] font-mono font-bold tracking-[0.14em] tabular-nums select-all text-white leading-none">
+                  {result.voucherCode}
+                </p>
+              </div>
+
+              <div className="shrink-0 flex flex-col items-end gap-1">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/35 bg-emerald-500/15 px-2.5 py-1 text-[10px] font-semibold tracking-[0.12em] text-emerald-300">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                  ACTIVE
+                </span>
+                <span className="text-[10px] text-white/55">Show to redeem</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Primary Actions: Save PNG + Copy Code */}
+          <div className="grid grid-cols-2 gap-2.5">
+            <Button
+              type="button"
+              onClick={handleSavePassPng}
+              disabled={savingPng}
+              className="h-11 rounded-full text-xs font-semibold shadow-none"
             >
-              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-                Member Voucher Code
-              </p>
-              <p className="text-3xl font-mono font-bold tracking-widest tabular-nums select-all text-foreground">
-                {result.voucherCode}
-              </p>
-              <p className="text-sm font-semibold text-foreground">{result.perkTitle}</p>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={handleCopyCode}
-                className="rounded-full px-5 bg-card shadow-none"
-              >
-                {copiedCode ? "Copied" : "Copy Code"}
-              </Button>
-            </div>
+              <Download className="h-3.5 w-3.5" strokeWidth={2} />
+              <span>{savingPng ? "Saving..." : savedPng ? "Saved PNG" : "Save Pass"}</span>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleCopyCode}
+              className="h-11 rounded-full text-xs font-semibold bg-card shadow-none"
+            >
+              {copiedCode ? "Code Copied" : "Copy Code"}
+            </Button>
+          </div>
 
+          {pngError && (
+            <p
+              role="alert"
+              className="text-xs text-center text-red-600 border border-red-500/30 rounded-xl p-2.5 bg-red-500/10"
+            >
+              {pngError}
+            </p>
+          )}
+
+          {/* Supporting info card */}
+          <Card
+            className="rounded-[20px] border p-4 py-4 gap-3 shadow-none"
+            style={surfaceCardStyle}
+          >
             {result.welcomeQueued && (
               <p className="text-xs text-center leading-relaxed text-muted-foreground">
                 A confirmation has also been queued for your WhatsApp. Reply STOP anytime to opt out.
@@ -725,15 +836,15 @@ export function VipTapCard({
 
             {passReviewUrl && (
               <>
-                <Separator />
-                <div className="space-y-2.5 text-center">
+                {(result.welcomeQueued || result.termsText) && <Separator />}
+                <div className="space-y-2 text-center">
                   <p className="text-xs text-muted-foreground">
                     Enjoyed your visit? Leave an honest Google review.
                   </p>
                   <Button
                     asChild
                     variant="outline"
-                    className="h-10 w-full rounded-full text-xs font-semibold shadow-none"
+                    className="h-9 w-full rounded-full text-xs font-semibold shadow-none"
                   >
                     <a href={passReviewUrl} target="_blank" rel="noopener noreferrer">
                       Leave a Google Review
@@ -743,11 +854,12 @@ export function VipTapCard({
               </>
             )}
 
-            <div className="flex flex-col items-center gap-2 pt-1">
+            <div className="flex flex-col items-center gap-1 pt-1">
               <Button
                 type="button"
+                variant="secondary"
                 onClick={() => setShowPass(false)}
-                className="h-11 w-full rounded-full text-sm font-semibold"
+                className="h-10 w-full rounded-full text-xs font-semibold shadow-none"
               >
                 Back to Menu
               </Button>
@@ -761,8 +873,8 @@ export function VipTapCard({
                 Register another guest
               </Button>
             </div>
-          </CardContent>
-        </Card>
+          </Card>
+        </div>
       </main>
     );
   }
