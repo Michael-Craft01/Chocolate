@@ -21,9 +21,15 @@ enum Tier {
   ELITE
 }
 
+enum UserRole {
+  ADMIN
+  CLIENT
+}
+
 model User {
   id                   String         @id // Map to Supabase auth.uid()
   email                String?        @unique
+  role                 UserRole       @default(CLIENT)
   tier                 Tier           @default(FREE)
   dailyLimit           Int            @default(10)
   maxCampaigns         Int            @default(1)
@@ -44,6 +50,9 @@ model User {
   campaigns            Campaign[]
   transactions         Transaction[]
   cycleRuns            CycleRun[]
+  workspaces           ClientWorkspace[]
+  whatsappAccounts     WhatsAppAccount[]
+  suppressionEntries   SuppressionEntry[]
   createdAt            DateTime       @default(now())
 }
 
@@ -75,11 +84,13 @@ model Profile {
 }
 
 model Campaign {
-  id                 String         @id @default(cuid())
+  id                 String           @id @default(cuid())
   userId             String
-  user               User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user               User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspaceId        String?
+  workspace          ClientWorkspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
   name               String
-  status             CampaignStatus @default(ACTIVE)
+  status             CampaignStatus   @default(ACTIVE)
   
   // Identity (Per-Campaign)
   senderName         String
@@ -106,8 +117,11 @@ model Campaign {
   leads              Lead[]
   cycleRuns          CycleRun[]
   queryHistory       QueryHistory[]
+  outboundMessages   OutboundMessage[]
   createdAt          DateTime       @default(now())
   updatedAt          DateTime       @updatedAt
+
+  @@index([workspaceId])
 }
 
 enum BusinessSize {
@@ -180,6 +194,8 @@ model Lead {
   dispatchedAt     DateTime?
   sweepDate        DateTime?   // For cycle timestamp
   sweepId          String?
+  outboundMessages OutboundMessage[]
+  inboundMessages  InboundMessage[]
   createdAt        DateTime    @default(now())
 
   @@unique([campaignId, businessId])
@@ -266,4 +282,390 @@ model QueryHistory {
   createdAt  DateTime  @default(now())
 
   @@unique([location, industry, campaignId])
+}
+
+// =============================================================================
+// HyprLead v2: Multi-Tenant Workspaces, Per-Entity WhatsApp Cloud API, QR VIP
+// =============================================================================
+
+model ClientWorkspace {
+  id                 String            @id @default(cuid())
+  ownerId            String
+  owner              User              @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  name               String
+  slug               String            @unique
+  industry           String            @default("RESTAURANT")
+  timezone           String            @default("Africa/Harare")
+  countryCode        String            @default("ZW")
+  googleReviewUrl    String?
+  defaultPerkTitle     String?
+  defaultPerkTerms     String?           @db.Text
+  isActive             Boolean           @default(true)
+  // Admin-configurable operational limits (replaces SaaS billing quotas)
+  monthlyB2bTarget     Int               @default(200)
+  dailyLeadLimit       Int               @default(20)
+  leadsPerCycle        Int               @default(10)
+  autoDiscoveryEnabled Boolean           @default(false)
+  campaigns            Campaign[]
+  whatsappAccounts   WhatsAppAccount[]
+  qrCodes            QrCode[]
+  subscribers        Subscriber[]
+  vouchers           Voucher[]
+  templates          MessageTemplate[]
+  broadcasts         Broadcast[]
+  outboundMessages   OutboundMessage[]
+  inboundMessages    InboundMessage[]
+  suppressionEntries SuppressionEntry[]
+  auditLogs          AuditLog[]
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+
+  @@index([ownerId, isActive])
+}
+
+enum WhatsAppPurpose {
+  MAIN_RESERVATION
+  OUTREACH_B2B
+  VIP_BROADCAST
+}
+
+enum WhatsAppConnectionType {
+  CLOUD_API
+  COEXISTENCE
+}
+
+enum WhatsAppAccountStatus {
+  PENDING_SETUP
+  CONNECTED
+  RESTRICTED
+  DISCONNECTED
+}
+
+model WhatsAppAccount {
+  id                   String                 @id @default(cuid())
+  userId               String
+  user                 User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspaceId          String
+  workspace            ClientWorkspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  purpose              WhatsAppPurpose        @default(VIP_BROADCAST)
+  connectionType       WhatsAppConnectionType @default(CLOUD_API)
+  status               WhatsAppAccountStatus  @default(PENDING_SETUP)
+  displayPhoneNumber   String                 // E.164 format, e.g. +263771234567
+  verifiedName         String?
+  wabaId               String                 // Meta WhatsApp Business / Messaging Account ID
+  phoneNumberId        String                 @unique // Meta Cloud API Phone Number ID
+  // AES-256-GCM ciphertext payload: "<iv_b64>:<tag_b64>:<ciphertext_b64>"
+  // Never store or return plaintext Meta tokens.
+  encryptedAccessToken String                 @db.Text
+  tokenKeyVersion      Int                    @default(1)
+  tokenExpiresAt       DateTime?
+  qualityRating        String?
+  // Spaced-sending controls (independent clock per entity WhatsApp number)
+  dailySendCap         Int                    @default(30)
+  sendWindowStartHour  Int                    @default(9)  // Local hour in workspace.timezone (0-23)
+  sendWindowEndHour    Int                    @default(18) // Local hour in workspace.timezone (1-24)
+  minGapMinutes        Int                    @default(12)
+  maxGapMinutes        Int                    @default(24)
+  autoSendEnabled      Boolean                @default(false)
+  lastSentAt           DateTime?
+  lastWebhookAt        DateTime?
+  lastAppActiveAt      DateTime?
+  templates            MessageTemplate[]
+  broadcasts           Broadcast[]
+  outboundMessages     OutboundMessage[]
+  inboundMessages      InboundMessage[]
+  createdAt            DateTime               @default(now())
+  updatedAt            DateTime               @updatedAt
+
+  @@unique([workspaceId, displayPhoneNumber])
+  @@index([workspaceId, purpose, status])
+  @@index([userId])
+}
+
+model QrCode {
+  id                 String          @id @default(cuid())
+  workspaceId        String
+  workspace          ClientWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  label              String          // e.g. "Table 4", "Bill Folder", "Instagram Bio"
+  code               String          @unique // Short URL-safe slug for /c/[code]
+  perkTitle          String
+  perkDescription    String?         @db.Text
+  termsText          String?         @db.Text
+  consentTextVersion String          @default("v1")
+  scanCount          Int             @default(0)
+  isActive           Boolean         @default(true)
+  expiresAt          DateTime?
+  subscribers        Subscriber[]
+  vouchers           Voucher[]
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+
+  @@index([workspaceId, isActive])
+}
+
+enum ConsentStatus {
+  OPTED_IN
+  OPTED_OUT
+}
+
+model Subscriber {
+  id                 String            @id @default(cuid())
+  workspaceId        String
+  workspace          ClientWorkspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  qrCodeId           String?
+  qrCode             QrCode?           @relation(fields: [qrCodeId], references: [id], onDelete: SetNull)
+  firstName          String
+  phoneE164          String            // Normalized E.164
+  birthdayMonth      Int?              // 1-12, optional
+  tags               String[]          @default([])
+  consentStatus      ConsentStatus     @default(OPTED_IN)
+  consentTimestamp   DateTime          @default(now())
+  consentSource      String            // e.g. "qr:table-4"
+  consentTextVersion String            @default("v1")
+  optedOutAt         DateTime?
+  optOutReason       String?
+  lastContactedAt    DateTime?
+  vouchers           Voucher[]
+  outboundMessages   OutboundMessage[]
+  inboundMessages    InboundMessage[]
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+
+  @@unique([workspaceId, phoneE164])
+  @@index([workspaceId, consentStatus, birthdayMonth])
+}
+
+enum VoucherStatus {
+  ISSUED
+  REDEEMED
+  EXPIRED
+  VOID
+}
+
+model Voucher {
+  id               String          @id @default(cuid())
+  workspaceId      String
+  workspace        ClientWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  subscriberId     String
+  subscriber       Subscriber      @relation(fields: [subscriberId], references: [id], onDelete: Cascade)
+  qrCodeId         String?
+  qrCode           QrCode?         @relation(fields: [qrCodeId], references: [id], onDelete: SetNull)
+  code             String          @unique // Unique short code, e.g. PAB-7K2M
+  title            String
+  status           VoucherStatus   @default(ISSUED)
+  expiresAt        DateTime?
+  redeemedAt       DateTime?
+  redeemedByUserId String?
+  createdAt        DateTime        @default(now())
+
+  @@index([workspaceId, status])
+  @@index([subscriberId])
+}
+
+enum TemplateCategory {
+  MARKETING
+  UTILITY
+  AUTHENTICATION
+}
+
+enum TemplateStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  PAUSED
+}
+
+model MessageTemplate {
+  id                String            @id @default(cuid())
+  workspaceId       String
+  workspace         ClientWorkspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  whatsappAccountId String
+  whatsappAccount   WhatsAppAccount   @relation(fields: [whatsappAccountId], references: [id], onDelete: Cascade)
+  metaTemplateId    String?
+  name              String            // Meta lowercase_underscore name
+  language          String            @default("en")
+  category          TemplateCategory  @default(MARKETING)
+  status            TemplateStatus    @default(DRAFT)
+  bodyText          String            @db.Text
+  headerMediaUrl    String?
+  footerText        String?
+  buttons           Json?
+  rejectionReason   String?           @db.Text
+  lastSyncedAt      DateTime?
+  broadcasts        Broadcast[]
+  outboundMessages  OutboundMessage[]
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  @@unique([whatsappAccountId, name, language])
+  @@index([workspaceId, status])
+}
+
+enum BroadcastStatus {
+  DRAFT
+  SCHEDULED
+  SENDING
+  COMPLETED
+  CANCELED
+  FAILED
+}
+
+model Broadcast {
+  id                String            @id @default(cuid())
+  workspaceId       String
+  workspace         ClientWorkspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  whatsappAccountId String
+  whatsappAccount   WhatsAppAccount   @relation(fields: [whatsappAccountId], references: [id], onDelete: Restrict)
+  templateId        String
+  template          MessageTemplate   @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  name              String
+  targetTags        String[]          @default([])
+  status            BroadcastStatus   @default(DRAFT)
+  scheduledFor      DateTime?
+  totalRecipients   Int               @default(0)
+  sentCount         Int               @default(0)
+  deliveredCount    Int               @default(0)
+  readCount         Int               @default(0)
+  failedCount       Int               @default(0)
+  createdByUserId   String
+  outboundMessages  OutboundMessage[]
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  @@index([workspaceId, status, scheduledFor])
+}
+
+enum MessageChannel {
+  WHATSAPP_CLOUD_API
+  WHATSAPP_CLICK_TO_CHAT
+  EMAIL
+}
+
+enum MessageKind {
+  B2B_GROUP_INVITE
+  VIP_WELCOME
+  VIP_BROADCAST
+  BIRTHDAY_OFFER
+  REVIEW_REQUEST
+  SERVICE_REPLY
+}
+
+enum OutboundMessageStatus {
+  PENDING_APPROVAL
+  APPROVED
+  QUEUED
+  SENDING
+  SENT
+  DELIVERED
+  READ
+  FAILED
+  CANCELED
+  SUPPRESSED
+}
+
+model OutboundMessage {
+  id                String                @id @default(cuid())
+  workspaceId       String
+  workspace         ClientWorkspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  whatsappAccountId String?
+  whatsappAccount   WhatsAppAccount?      @relation(fields: [whatsappAccountId], references: [id], onDelete: SetNull)
+  campaignId        String?
+  campaign          Campaign?             @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  leadId            String?
+  lead              Lead?                 @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  subscriberId      String?
+  subscriber        Subscriber?           @relation(fields: [subscriberId], references: [id], onDelete: SetNull)
+  broadcastId       String?
+  broadcast         Broadcast?            @relation(fields: [broadcastId], references: [id], onDelete: SetNull)
+  templateId        String?
+  template          MessageTemplate?      @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  recipientPhoneE164 String
+  channel           MessageChannel        @default(WHATSAPP_CLOUD_API)
+  messageKind       MessageKind
+  bodyText          String                @db.Text
+  templateParams    Json?
+  status            OutboundMessageStatus @default(PENDING_APPROVAL)
+  metaMessageId     String?               @unique
+  idempotencyKey    String                @unique
+  attempts          Int                   @default(0)
+  maxAttempts       Int                   @default(3)
+  nextRetryAt       DateTime?
+  lastError         String?               @db.Text
+  approvedByUserId  String?
+  approvedAt        DateTime?
+  scheduledAt       DateTime?
+  sentAt            DateTime?
+  deliveredAt       DateTime?
+  readAt            DateTime?
+  createdAt         DateTime              @default(now())
+  updatedAt         DateTime              @updatedAt
+
+  @@index([workspaceId, status, nextRetryAt])
+  @@index([whatsappAccountId, status, scheduledAt])
+  @@index([leadId])
+  @@index([subscriberId])
+  @@index([broadcastId])
+}
+
+model InboundMessage {
+  id                String          @id @default(cuid())
+  workspaceId       String
+  workspace         ClientWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  whatsappAccountId String
+  whatsappAccount   WhatsAppAccount @relation(fields: [whatsappAccountId], references: [id], onDelete: Cascade)
+  subscriberId      String?
+  subscriber        Subscriber?     @relation(fields: [subscriberId], references: [id], onDelete: SetNull)
+  leadId            String?
+  lead              Lead?           @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  fromPhoneE164     String
+  metaMessageId     String          @unique
+  messageType       String          @default("text")
+  bodyText          String?         @db.Text
+  isOptOutKeyword   Boolean         @default(false)
+  rawPayload        Json
+  receivedAt        DateTime
+  createdAt         DateTime        @default(now())
+
+  @@index([workspaceId, fromPhoneE164, receivedAt])
+}
+
+enum SuppressionReason {
+  USER_STOP
+  SPAM_REPORT
+  INVALID_NUMBER
+  MANUAL_BLOCK
+  LEGAL_REQUEST
+}
+
+// Note: Enforce partial unique index on (phoneE164) WHERE "workspaceId" IS NULL in SQL migration
+// so global agency-wide suppressions cannot be duplicated in PostgreSQL.
+model SuppressionEntry {
+  id          String            @id @default(cuid())
+  userId      String?
+  user        User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
+  workspaceId String?           // null = global agency-wide suppression
+  workspace   ClientWorkspace?  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  phoneE164   String
+  reason      SuppressionReason
+  source      String            // e.g. "webhook:stop", "admin:manual"
+  createdAt   DateTime          @default(now())
+
+  @@unique([workspaceId, phoneE164])
+  @@index([phoneE164])
+}
+
+model AuditLog {
+  id          String           @id @default(cuid())
+  workspaceId String?
+  workspace   ClientWorkspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+  actorUserId String?
+  action      String           // e.g. "whatsapp.token_rotated", "message.approved", "voucher.redeemed"
+  targetType  String
+  targetId    String
+  metadata    Json?
+  createdAt   DateTime         @default(now())
+
+  @@index([workspaceId, createdAt])
+  @@index([actorUserId, createdAt])
 }

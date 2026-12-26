@@ -5,6 +5,7 @@ import { createAndRunCampaignCycle, runCampaignCycle } from './services/discover
 import { config } from './config.js';
 import cron from 'node-cron';
 import { cleanupStaleCycles } from './services/databaseCleanup.js';
+import { findStaleCoexistenceAccounts, runSpacedDispatchTick } from './services/spacedDispatchWorker.js';
 
 // ── GitHub Actions / CI mode flags ───────────────────────────────────────────
 // RUN_ONCE=true  → run a single sweep then exit (used in scheduled GH Actions)
@@ -223,7 +224,7 @@ async function startEngine() {
         logger.info('Engine Standby: No active campaigns. Waiting for user to launch a mission.');
     }
 
-    // 3. Schedule recurring sweeps
+    // 3. Schedule recurring discovery sweeps
     const cronSchedule = config.CRON_SCHEDULE || '0 */6 * * *';
     cron.schedule(cronSchedule, async () => {
         logger.info('⏰ Running scheduled campaign cycle sweep...');
@@ -233,12 +234,27 @@ async function startEngine() {
 
             const queued = await queueDueDiscoveryCycles('AUTO');
             logger.info(`Scheduler check complete. Queued ${queued} campaign cycle(s).`);
+
+            const staleCoex = await findStaleCoexistenceAccounts();
+            if (staleCoex.length > 0) {
+                logger.warn({ count: staleCoex.length, accounts: staleCoex.map((a) => a.id) }, 'Coexistence WhatsApp accounts need mobile app check-in');
+            }
         } catch (error: any) {
             logger.error({ err: error }, 'Scheduled cycle queue failed');
         }
     });
 
-    logger.info(`Engine operational. Cron: "${cronSchedule}"`);
+    // 4. Schedule spaced WhatsApp outbound dispatch worker (independent clock per client number)
+    const dispatchCron = config.DISPATCH_CRON_SCHEDULE || '*/2 * * * *';
+    cron.schedule(dispatchCron, async () => {
+        try {
+            await runSpacedDispatchTick();
+        } catch (error: any) {
+            logger.error({ err: error instanceof Error ? error.message : error }, 'Spaced dispatch tick failed');
+        }
+    });
+
+    logger.info(`Engine operational. Discovery cron: "${cronSchedule}" | Dispatch cron: "${dispatchCron}"`);
 }
 
 process.on('unhandledRejection', (reason, promise) => {

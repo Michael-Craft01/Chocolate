@@ -1,160 +1,205 @@
-import { Request, Response, NextFunction } from 'express';
+import type { Request, Response, NextFunction } from 'express';
 import { createClient } from '@supabase/supabase-js';
 import { config } from '../../config.js';
 import { logger } from '../../lib/logger.js';
+import { extractBearerToken } from '../../lib/crypto.js';
 import prisma from '../../lib/prisma.js';
+
+export type UserRole = 'ADMIN' | 'CLIENT';
 
 export interface AuthenticatedRequest extends Request {
     user?: {
         id: string;
         email?: string;
-        paymentStatus?: string;
-        tier?: string;
+        role: UserRole;
+        paymentStatus: string;
+        tier: string;
     };
 }
 
-// Guard: createClient throws if URL is empty (e.g. unset GitHub secret injected as "")
+// Guard: createClient throws if URL is empty (e.g. unset CI secret).
 // In RUN_ONCE/CI mode the web server never starts, so auth middleware is never called.
-const supabaseUrl = config.SUPABASE_URL && config.SUPABASE_URL.startsWith('http') ? config.SUPABASE_URL : 'http://localhost:54321';
+const supabaseUrl = config.SUPABASE_URL && config.SUPABASE_URL.startsWith('http')
+    ? config.SUPABASE_URL
+    : 'http://localhost:54321';
 const supabaseKey = config.SUPABASE_ANON_KEY || 'placeholder-anon-key';
 const supabase = createClient(supabaseUrl, supabaseKey);
 
+const AUTH_TIMEOUT_MS = 8000;
+const AUTH_MAX_ATTEMPTS = 3;
+
 export const authenticate = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
-    let token: string | undefined;
-    const authHeader = req.headers.authorization;
-
-    if (authHeader && authHeader.startsWith('Bearer ')) {
-        token = authHeader.split(' ')[1];
-    } else if (req.query.token && typeof req.query.token === 'string') {
-        token = req.query.token;
-    }
-
+    // Strictly require Authorization: Bearer <token>. Never accept tokens via query string.
+    const token = extractBearerToken(req.headers.authorization);
     if (!token) {
-        return res.status(401).json({ error: 'Unauthorized', message: 'Authentication required' });
+        return res.status(401).json({ error: 'Unauthorized', message: 'Bearer authentication token required' });
     }
 
     try {
-        let user = null;
-        let authError = null;
-        let attempts = 0;
+        let authUser: { id: string; email?: string; email_confirmed_at?: string | null } | null = null;
+        let authError: { message?: string; status?: number } | null = null;
 
-        while (attempts < 3) {
+        for (let attempt = 0; attempt < AUTH_MAX_ATTEMPTS; attempt++) {
             try {
-                logger.info({ attempts, url: config.SUPABASE_URL }, 'Supabase auth attempt');
-                
-                // Add a strict timeout to the Supabase call to prevent "Failed to fetch" hangs
                 const authPromise = supabase.auth.getUser(token);
-                const timeoutPromise = new Promise((_, reject) => 
-                    setTimeout(() => reject(new Error('Auth Timeout')), 8000)
+                const timeoutPromise = new Promise<never>((_, reject) =>
+                    setTimeout(() => reject(new Error('Auth Timeout')), AUTH_TIMEOUT_MS)
                 );
 
-                const { data, error } = await Promise.race([authPromise, timeoutPromise]) as any;
-                
-                user = data?.user;
-                authError = error;
-                if (user || (authError && authError.status !== 500)) break;
-            } catch (err: any) {
-                logger.error({ err: err.message }, `Auth attempt ${attempts + 1} failed`);
+                const { data, error } = (await Promise.race([authPromise, timeoutPromise])) as {
+                    data?: { user?: { id: string; email?: string; email_confirmed_at?: string | null } | null };
+                    error?: { message?: string; status?: number } | null;
+                };
+
+                authUser = data?.user ?? null;
+                authError = error ?? null;
+                if (authUser || (authError && authError.status !== 500)) break;
+            } catch (err) {
+                const message = err instanceof Error ? err.message : 'Unknown auth error';
+                logger.error({ attempt: attempt + 1, err: message }, 'Supabase auth verification attempt failed');
             }
-            attempts++;
-            if (attempts < 3) await new Promise(r => setTimeout(r, 1000));
+            if (attempt < AUTH_MAX_ATTEMPTS - 1) {
+                await new Promise((resolve) => setTimeout(resolve, 1000));
+            }
         }
 
-        if (authError || !user) {
-            logger.error({ error: authError?.message, status: authError?.status }, 'Supabase token verification failed');
-            return res.status(401).json({ error: 'Unauthorized', message: authError?.message || 'Invalid token' });
+        if (authError || !authUser) {
+            logger.warn({ status: authError?.status }, 'Supabase token verification failed');
+            return res.status(401).json({ error: 'Unauthorized', message: 'Invalid or expired authentication token' });
         }
 
-        // Sync user to our database (non-blocking — if DB is down, we still serve the request)
-        let dbUserId = user.id;
-        let dbUserTier = 'FREE';
-        let dbUserPaymentStatus = 'free';
-        try {
-            logger.info({ userId: user.id, email: user.email }, '🔄 [AUTH SYNC] Attempting database upsert');
-            
-            // 1. Try standard upsert (match by ID)
-            let dbUser = await prisma.user.findUnique({ where: { id: user.id } });
-            
-            if (!dbUser && user.email) {
-                // 2. ID mismatch? Check if email exists under a different ID (Identity Collision)
-                const existingByEmail = await prisma.user.findUnique({ where: { email: user.email } });
-                
-                if (existingByEmail) {
-                    logger.warn({ oldId: existingByEmail.id, newId: user.id, email: user.email }, '⚠️ [AUTH SYNC] Identity collision detected. Migrating records to new ID.');
-                    
-                    // Transfer all related records to the new ID before deleting the old user
-                    await prisma.$transaction([
-                        prisma.campaign.updateMany({
-                            where: { userId: existingByEmail.id },
-                            data: { userId: user.id }
-                        }),
-                        prisma.transaction.updateMany({
-                            where: { userId: existingByEmail.id },
-                            data: { userId: user.id }
-                        }),
-                        prisma.profile.updateMany({
-                            where: { userId: existingByEmail.id },
-                            data: { userId: user.id }
-                        }),
-                        prisma.user.delete({ where: { id: existingByEmail.id } })
+        const isEmailVerified = Boolean(authUser.email && authUser.email_confirmed_at);
+
+        // Synchronize authenticated identity with PostgreSQL (fail closed if DB sync fails).
+        let dbUser = await prisma.user.findUnique({ where: { id: authUser.id } });
+
+        if (!dbUser && authUser.email) {
+            const existingByEmail = await prisma.user.findUnique({ where: { email: authUser.email } });
+
+            if (existingByEmail && existingByEmail.id !== authUser.id) {
+                // Prevent account takeover via unverified email collision.
+                if (!isEmailVerified) {
+                    logger.warn(
+                        { existingUserId: existingByEmail.id, incomingUserId: authUser.id },
+                        'Blocked unverified email identity collision'
+                    );
+                    return res.status(409).json({
+                        error: 'Conflict',
+                        message: 'An account with this email already exists and email ownership is not verified.',
+                    });
+                }
+
+                // Verified email collision (e.g. Supabase user recreated): migrate all relations atomically
+                // while preserving the existing role/limits and recording an AuditLog entry.
+                dbUser = await prisma.$transaction(async (tx) => {
+                    await tx.user.update({
+                        where: { id: existingByEmail.id },
+                        data: { email: null },
+                    });
+
+                    const migratedUser = await tx.user.create({
+                        data: {
+                            id: authUser.id,
+                            email: authUser.email,
+                            role: existingByEmail.role,
+                            tier: existingByEmail.tier,
+                            dailyLimit: existingByEmail.dailyLimit,
+                            maxCampaigns: existingByEmail.maxCampaigns,
+                            leadsFoundToday: existingByEmail.leadsFoundToday,
+                            creditBalance: existingByEmail.creditBalance,
+                            monthlyCycleLimit: existingByEmail.monthlyCycleLimit,
+                            cyclesRemaining: existingByEmail.cyclesRemaining,
+                            leadsPerCycle: existingByEmail.leadsPerCycle,
+                            automationMode: existingByEmail.automationMode,
+                            autoRunFrequency: existingByEmail.autoRunFrequency,
+                            paymentStatus: existingByEmail.paymentStatus,
+                        },
+                    });
+
+                    await Promise.all([
+                        tx.campaign.updateMany({ where: { userId: existingByEmail.id }, data: { userId: authUser.id } }),
+                        tx.cycleRun.updateMany({ where: { userId: existingByEmail.id }, data: { userId: authUser.id } }),
+                        tx.transaction.updateMany({ where: { userId: existingByEmail.id }, data: { userId: authUser.id } }),
+                        tx.profile.updateMany({ where: { userId: existingByEmail.id }, data: { userId: authUser.id } }),
+                        tx.clientWorkspace.updateMany({ where: { ownerId: existingByEmail.id }, data: { ownerId: authUser.id } }),
+                        tx.whatsAppAccount.updateMany({ where: { userId: existingByEmail.id }, data: { userId: authUser.id } }),
+                        tx.suppressionEntry.updateMany({ where: { userId: existingByEmail.id }, data: { userId: authUser.id } }),
                     ]);
-                    
-                    logger.info({ email: user.email }, '✅ [AUTH SYNC] Account migration complete. Fresh identity established.');
-                }
+
+                    await tx.auditLog.create({
+                        data: {
+                            actorUserId: authUser.id,
+                            action: 'user.identity_migrated',
+                            targetType: 'User',
+                            targetId: authUser.id,
+                            metadata: { previousUserId: existingByEmail.id },
+                        },
+                    });
+
+                    await tx.user.delete({ where: { id: existingByEmail.id } });
+                    return migratedUser;
+                });
+
+                logger.info(
+                    { previousUserId: existingByEmail.id, newUserId: authUser.id },
+                    'Verified email identity migration completed'
+                );
             }
+        }
 
+        if (!dbUser) {
+            // Least-privilege defaults for new accounts — Admin explicitly promotes roles & sets limits.
             dbUser = await prisma.user.upsert({
-                where: { id: user.id },
-                update: { email: user.email },
+                where: { id: authUser.id },
+                update: authUser.email ? { email: authUser.email } : {},
                 create: {
-                    id: user.id,
-                    email: user.email,
-                    paymentStatus: 'active',
-                    tier: 'ELITE',
-                    cyclesRemaining: 99999,
-                    monthlyCycleLimit: 99999,
-                    dailyLimit: 1000,
-                    maxCampaigns: 50,
-                    leadsPerCycle: 50,
-                    automationMode: 'AUTOMATIC',
-                    autoRunFrequency: 'DAILY'
-                }
+                    id: authUser.id,
+                    email: authUser.email ?? null,
+                    role: 'CLIENT',
+                    paymentStatus: 'free',
+                    tier: 'FREE',
+                    cyclesRemaining: 0,
+                    monthlyCycleLimit: 0,
+                    dailyLimit: 0,
+                    maxCampaigns: 0,
+                    leadsPerCycle: 10,
+                    automationMode: 'MANUAL',
+                    autoRunFrequency: 'MANUAL',
+                },
             });
-
-            logger.info({ userId: dbUser.id, tier: dbUser.tier }, '✅ [AUTH SYNC] Database synchronization successful');
-            dbUserId = dbUser.id;
-            dbUserTier = dbUser.tier;
-            dbUserPaymentStatus = dbUser.paymentStatus;
-        } catch (dbErr: any) {
-            // DB unavailable — use Supabase identity directly. Log but don't block.
-            logger.error({ 
-                err: dbErr.message, 
-                stack: dbErr.stack,
-                userId: user.id,
-                email: user.email 
-            }, '❌ DB sync CRITICAL FAILURE — user record not created/updated');
-            logger.warn('Serving request with Supabase identity only. Downstream DB calls may fail.');
+        } else if (authUser.email && dbUser.email !== authUser.email) {
+            dbUser = await prisma.user.update({
+                where: { id: dbUser.id },
+                data: { email: authUser.email },
+            });
         }
 
         req.user = {
-            id: dbUserId,
-            email: user.email || undefined,
-            paymentStatus: dbUserPaymentStatus || 'active',
-            tier: dbUserTier || 'ELITE',
+            id: dbUser.id,
+            email: dbUser.email ?? authUser.email ?? undefined,
+            role: dbUser.role,
+            paymentStatus: dbUser.paymentStatus,
+            tier: dbUser.tier,
         };
 
         next();
-        } catch (err: any) {
-            logger.error({ err: err.message }, 'Auth middleware critical error');
-            return res.status(401).json({ error: 'Unauthorized', message: err.message });
-        }
+    } catch (err) {
+        const message = err instanceof Error ? err.message : 'Unknown error';
+        logger.error({ err: message }, 'Auth middleware database/verification failure');
+        return res.status(503).json({ error: 'Service Unavailable', message: 'Authentication service temporarily unavailable' });
+    }
 };
 
-export const requireActiveSubscription = (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+/**
+ * Enforces agency administrator privileges (User.role === 'ADMIN').
+ * Must always be mounted after `authenticate`.
+ */
+export const requireAdmin = (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     if (!req.user) {
         return res.status(401).json({ error: 'Unauthorized', message: 'Authentication required' });
     }
-
-    // Platform is open access: all authenticated users have full access to campaign creation and discovery sweeps
+    if (req.user.role !== 'ADMIN') {
+        return res.status(403).json({ error: 'Forbidden', message: 'Administrator privileges required' });
+    }
     next();
 };

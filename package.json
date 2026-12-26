@@ -8,6 +8,7 @@
     "start:prod": "node dist/index.js",
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
+    "test": "node --import ./tests/register-ts-hook.mjs --test tests/*.test.ts",
     "migrate": "prisma migrate deploy",
     "generate": "prisma generate",
     "postinstall": "npx playwright install chromium"
