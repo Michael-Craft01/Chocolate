@@ -3,11 +3,29 @@
  * NFC/QR microsite configuration stored in ClientWorkspace.micrositeConfig.
  */
 
+export type VenueThemePreset =
+  | 'crisp_orange'
+  | 'warm_cream'
+  | 'noir_gold'
+  | 'emerald_bistro';
+
+export const VENUE_THEME_PRESETS: ReadonlySet<VenueThemePreset> = new Set([
+  'crisp_orange',
+  'warm_cream',
+  'noir_gold',
+  'emerald_bistro',
+]);
+
 export interface VenueMenuItem {
+  slug: string;
   name: string;
   description: string | null;
   price: string | null;
   tag: string | null;
+  imageUrl: string | null;
+  featured: boolean;
+  portions: string[];
+  extras: string[];
 }
 
 export interface VenueMenuSection {
@@ -30,18 +48,22 @@ export interface VenueSocialLinks {
 }
 
 export interface VenueMicrositeConfig {
+  themePreset: VenueThemePreset;
   tagline: string | null;
   address: string | null;
   openingHours: string | null;
+  heroImages: string[];
   menuSections: VenueMenuSection[];
   events: VenueEventItem[];
   socials: VenueSocialLinks;
 }
 
 export const EMPTY_MICROSITE_CONFIG: VenueMicrositeConfig = {
+  themePreset: 'crisp_orange',
   tagline: null,
   address: null,
   openingHours: null,
+  heroImages: [],
   menuSections: [],
   events: [],
   socials: {
@@ -90,6 +112,60 @@ function coerceHttpsUrl(value: unknown): string | null {
   return res.ok ? res.value : null;
 }
 
+export function slugifyMenuItemName(name: string): string {
+  const base = name
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48);
+  return base || 'dish';
+}
+
+function allocateUniqueSlug(candidate: string, used: Set<string>): string {
+  const base = slugifyMenuItemName(candidate);
+  if (!used.has(base)) {
+    used.add(base);
+    return base;
+  }
+  let counter = 2;
+  while (used.has(`${base}-${counter}`)) {
+    counter++;
+  }
+  const unique = `${base}-${counter}`;
+  used.add(unique);
+  return unique;
+}
+
+function sanitizeShortStringList(value: unknown, maxItems: number, maxLen: number): string[] {
+  if (!Array.isArray(value)) return [];
+  const out: string[] = [];
+  for (const entry of value) {
+    if (typeof entry !== 'string') continue;
+    const trimmed = entry.trim();
+    if (!trimmed) continue;
+    out.push(trimmed.slice(0, maxLen));
+    if (out.length >= maxItems) break;
+  }
+  return out;
+}
+
+export function findMenuItemBySlug(
+  microsite: VenueMicrositeConfig,
+  slug: string
+): { sectionTitle: string; item: VenueMenuItem } | null {
+  const target = (slug || '').trim().toLowerCase();
+  if (!target) return null;
+  for (const section of microsite.menuSections) {
+    for (const item of section.items) {
+      if (item.slug.toLowerCase() === target) {
+        return { sectionTitle: section.title, item };
+      }
+    }
+  }
+  return null;
+}
+
 export function validateAndSanitizeMicrosite(
   raw: Record<string, unknown>
 ):
@@ -114,11 +190,37 @@ export function validateAndSanitizeMicrosite(
       ? (raw.microsite as Record<string, unknown>)
       : raw;
 
+  const rawTheme =
+    typeof input.themePreset === 'string' ? input.themePreset.trim() : 'crisp_orange';
+  const themePreset: VenueThemePreset = VENUE_THEME_PRESETS.has(rawTheme as VenueThemePreset)
+    ? (rawTheme as VenueThemePreset)
+    : 'crisp_orange';
+
   const tagline = asOptionalText(input.tagline, 160);
   const address = asOptionalText(input.address, 200);
   const openingHours = asOptionalText(input.openingHours, 160);
 
+  // Hero slideshow images (up to 5 HTTPS URLs)
+  const heroImages: string[] = [];
+  if (input.heroImages !== undefined) {
+    if (!Array.isArray(input.heroImages)) {
+      return { ok: false, error: 'heroImages must be an array.' };
+    }
+    if (input.heroImages.length > 5) {
+      return { ok: false, error: 'You can add up to 5 hero slideshow images.' };
+    }
+    for (const rawUrl of input.heroImages) {
+      if (rawUrl === null || rawUrl === undefined || (typeof rawUrl === 'string' && !rawUrl.trim())) {
+        continue;
+      }
+      const checked = sanitizeHttpsUrl(rawUrl, 'Hero image URL');
+      if (!checked.ok) return { ok: false, error: checked.error };
+      if (checked.value) heroImages.push(checked.value);
+    }
+  }
+
   // Menu sections
+  const usedSlugs = new Set<string>();
   const menuSections: VenueMenuSection[] = [];
   if (input.menuSections !== undefined) {
     if (!Array.isArray(input.menuSections)) {
@@ -142,11 +244,24 @@ export function validateAndSanitizeMicrosite(
         const item = rawItem as Record<string, unknown>;
         const name = asOptionalText(item.name, 100);
         if (!name) continue;
+
+        const imgCheck = sanitizeHttpsUrl(item.imageUrl, `Image URL for "${name}"`);
+        if (!imgCheck.ok) return { ok: false, error: imgCheck.error };
+
+        const slugInput =
+          typeof item.slug === 'string' && item.slug.trim() ? item.slug.trim() : name;
+        const slug = allocateUniqueSlug(slugInput, usedSlugs);
+
         items.push({
+          slug,
           name,
-          description: asOptionalText(item.description, 300),
+          description: asOptionalText(item.description, 400),
           price: asOptionalText(item.price, 32),
           tag: asOptionalText(item.tag, 32),
+          imageUrl: imgCheck.value,
+          featured: Boolean(item.featured),
+          portions: sanitizeShortStringList(item.portions, 6, 32),
+          extras: sanitizeShortStringList(item.extras, 8, 40),
         });
       }
 
@@ -211,9 +326,11 @@ export function validateAndSanitizeMicrosite(
     data: {
       googleReviewUrl,
       microsite: {
+        themePreset,
         tagline,
         address,
         openingHours,
+        heroImages,
         menuSections,
         events,
         socials: {
@@ -230,17 +347,35 @@ export function validateAndSanitizeMicrosite(
 
 /**
  * Safely hydrates stored ClientWorkspace.micrositeConfig JSON for SSR/client rendering.
- * Never throws and always drops unsafe non-HTTPS URLs.
+ * Never throws, guarantees unique slugs, and drops unsafe non-HTTPS URLs.
  */
 export function normalizeStoredMicrosite(raw: unknown): VenueMicrositeConfig {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return {
       ...EMPTY_MICROSITE_CONFIG,
+      heroImages: [],
+      menuSections: [],
+      events: [],
       socials: { ...EMPTY_MICROSITE_CONFIG.socials },
     };
   }
 
   const obj = raw as Record<string, unknown>;
+  const rawTheme =
+    typeof obj.themePreset === 'string' ? obj.themePreset.trim() : 'crisp_orange';
+  const themePreset: VenueThemePreset = VENUE_THEME_PRESETS.has(rawTheme as VenueThemePreset)
+    ? (rawTheme as VenueThemePreset)
+    : 'crisp_orange';
+
+  const heroImages: string[] = [];
+  if (Array.isArray(obj.heroImages)) {
+    for (const rawUrl of obj.heroImages.slice(0, 5)) {
+      const safe = coerceHttpsUrl(rawUrl);
+      if (safe) heroImages.push(safe);
+    }
+  }
+
+  const usedSlugs = new Set<string>();
   const menuSections: VenueMenuSection[] = [];
   if (Array.isArray(obj.menuSections)) {
     for (const rawSection of obj.menuSections.slice(0, 12)) {
@@ -254,11 +389,18 @@ export function normalizeStoredMicrosite(raw: unknown): VenueMicrositeConfig {
         const item = rawItem as Record<string, unknown>;
         const name = asOptionalText(item.name, 100);
         if (!name) continue;
+        const slugInput =
+          typeof item.slug === 'string' && item.slug.trim() ? item.slug.trim() : name;
         items.push({
+          slug: allocateUniqueSlug(slugInput, usedSlugs),
           name,
-          description: asOptionalText(item.description, 300),
+          description: asOptionalText(item.description, 400),
           price: asOptionalText(item.price, 32),
           tag: asOptionalText(item.tag, 32),
+          imageUrl: coerceHttpsUrl(item.imageUrl),
+          featured: Boolean(item.featured),
+          portions: sanitizeShortStringList(item.portions, 6, 32),
+          extras: sanitizeShortStringList(item.extras, 8, 40),
         });
       }
       if (items.length > 0) menuSections.push({ title, items });
@@ -287,9 +429,11 @@ export function normalizeStoredMicrosite(raw: unknown): VenueMicrositeConfig {
   const rawPhone = typeof rawSocials.phone === 'string' ? rawSocials.phone.trim() : '';
 
   return {
+    themePreset,
     tagline: asOptionalText(obj.tagline, 160),
     address: asOptionalText(obj.address, 200),
     openingHours: asOptionalText(obj.openingHours, 160),
+    heroImages,
     menuSections,
     events,
     socials: {

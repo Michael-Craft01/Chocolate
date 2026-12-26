@@ -114,10 +114,12 @@ export async function generateMetadata({
 
 export default async function QrVipOptInPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ code: string }>;
+  searchParams: Promise<{ favorite?: string }>;
 }) {
-  const { code } = await params;
+  const [{ code }, resolvedSearch] = await Promise.all([params, searchParams]);
   const loaded = await loadPublicQrCard(code);
 
   if (!loaded) {
@@ -138,5 +140,10 @@ export default async function QrVipOptInPage({
     .update({ where: { id: loaded.id }, data: { scanCount: { increment: 1 } } })
     .catch(() => {});
 
-  return <VipTapCard card={loaded.payload} />;
+  const initialFavoriteDish =
+    typeof resolvedSearch?.favorite === "string"
+      ? resolvedSearch.favorite.trim().slice(0, 60)
+      : undefined;
+
+  return <VipTapCard card={loaded.payload} initialFavoriteDish={initialFavoriteDish} />;
 }

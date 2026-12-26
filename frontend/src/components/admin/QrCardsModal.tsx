@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { X, Copy, Check } from "lucide-react";
+import { X, Copy, Check, Sparkles } from "lucide-react";
 import { sameOriginJson } from "@/lib/api";
 import type { QrCodeRow, WorkspaceRow } from "./types";
 
@@ -20,6 +20,7 @@ export function QrCardsModal({ workspace, onClose, onChanged }: Props) {
   const [termsText, setTermsText] = useState("");
   const [customCode, setCustomCode] = useState("");
   const [creating, setCreating] = useState(false);
+  const [aiBusy, setAiBusy] = useState(false);
   const [voucherCode, setVoucherCode] = useState("");
   const [redeeming, setRedeeming] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -112,6 +113,31 @@ export function QrCardsModal({ workspace, onClose, onChanged }: Props) {
     }
   };
 
+  const handleAiPerkDescription = async () => {
+    if (!perkTitle.trim()) {
+      setError("Enter a VIP Perk Title first so AI can write the description.");
+      return;
+    }
+    setAiBusy(true);
+    setError(null);
+    try {
+      const res = await sameOriginJson<{ text: string }>("/api/ai/venue-copy", {
+        method: "POST",
+        body: JSON.stringify({
+          kind: "perk_description",
+          venueName: workspace.name,
+          title: perkTitle.trim(),
+          draft: perkDescription.trim() || undefined,
+        }),
+      });
+      if (res.text) setPerkDescription(res.text);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "AI write failed.");
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
   const handleCopy = async (card: QrCodeRow) => {
     try {
       await navigator.clipboard.writeText(card.publicUrl);
@@ -191,10 +217,21 @@ export function QrCardsModal({ workspace, onClose, onChanged }: Props) {
                 />
               </label>
             </div>
-            <label className="space-y-1 block">
-              <span className="text-xs font-medium text-muted-foreground block">
-                Perk Description <span className="font-normal opacity-80">(optional)</span>
-              </span>
+            <div className="space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-muted-foreground">
+                  Perk Description <span className="font-normal opacity-80">(optional)</span>
+                </span>
+                <button
+                  type="button"
+                  disabled={aiBusy || !perkTitle.trim()}
+                  onClick={handleAiPerkDescription}
+                  className="h-6 px-2 rounded border border-border bg-background hover:bg-accent text-[10px] font-semibold inline-flex items-center gap-1 disabled:opacity-50 cursor-pointer"
+                >
+                  <Sparkles className="h-2.5 w-2.5 text-primary" />
+                  <span>{aiBusy ? "Writing..." : "AI Write"}</span>
+                </button>
+              </div>
               <input
                 type="text"
                 maxLength={1000}
@@ -203,7 +240,7 @@ export function QrCardsModal({ workspace, onClose, onChanged }: Props) {
                 placeholder="Join our VIP Club for instant perks and birthday treats."
                 className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
               />
-            </label>
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-[1fr_180px_auto] gap-2.5 items-end">
               <label className="space-y-1">
                 <span className="text-xs font-medium text-muted-foreground block">

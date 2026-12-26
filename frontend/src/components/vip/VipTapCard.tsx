@@ -1,8 +1,10 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { X } from "lucide-react";
-import type { VenueMicrositeConfig } from "@/lib/server/microsite";
+import Link from "next/link";
+import { Calendar, Home, Search, Sparkles, UtensilsCrossed, X } from "lucide-react";
+import type { VenueMenuItem, VenueMicrositeConfig } from "@/lib/server/microsite";
+import { getVenueTheme } from "./venueThemes";
 
 export interface PublicQrPayload {
   code: string;
@@ -27,6 +29,16 @@ interface OptInResult {
   welcomeQueued: boolean;
   googleReviewUrl: string | null;
 }
+
+interface SlideItem {
+  imageUrl: string | null;
+  eyebrow: string;
+  title: string;
+  subtitle: string | null;
+  href?: string;
+}
+
+type AppTab = "menu" | "events" | "info";
 
 const MONTHS = [
   "January",
@@ -71,16 +83,27 @@ function safeTelHref(phone: string | null | undefined): string | null {
   return digits.length >= 6 ? `tel:${digits}` : null;
 }
 
-export function VipTapCard({ card }: { card: PublicQrPayload }) {
+export function VipTapCard({
+  card,
+  initialFavoriteDish,
+}: {
+  card: PublicQrPayload;
+  initialFavoriteDish?: string;
+}) {
   const storageKey = `vip_pass:${card.code}`;
+  const theme = getVenueTheme(card.microsite.themePreset);
+
+  const [activeTab, setActiveTab] = useState<AppTab>("menu");
+  const [selectedCategory, setSelectedCategory] = useState<string>("ALL");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [slideIdx, setSlideIdx] = useState(0);
 
   const [sheetOpen, setSheetOpen] = useState(false);
   const [showPass, setShowPass] = useState(false);
-  const [activeMenuIdx, setActiveMenuIdx] = useState(0);
 
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
-  const [dish1, setDish1] = useState("");
+  const [dish1, setDish1] = useState(initialFavoriteDish || "");
   const [dish2, setDish2] = useState("");
   const [dish3, setDish3] = useState("");
   const [reviewRating, setReviewRating] = useState<number | null>(null);
@@ -97,21 +120,91 @@ export function VipTapCard({ card }: { card: PublicQrPayload }) {
   const events = card.microsite.events;
   const socials = card.microsite.socials;
 
-  const quickDishSuggestions = useMemo(() => {
-    const seen = new Set<string>();
-    const names: string[] = [];
+  const flatDishes = useMemo(() => {
+    const list: Array<{ sectionTitle: string; item: VenueMenuItem }> = [];
     for (const section of menuSections) {
       for (const item of section.items) {
-        const key = item.name.toLowerCase();
-        if (!seen.has(key)) {
-          seen.add(key);
-          names.push(item.name);
-        }
-        if (names.length >= 8) return names;
+        list.push({ sectionTitle: section.title, item });
       }
     }
-    return names;
+    return list;
   }, [menuSections]);
+
+  const slides = useMemo<SlideItem[]>(() => {
+    const list: SlideItem[] = [];
+    const seenImgs = new Set<string>();
+
+    for (const rawUrl of card.microsite.heroImages) {
+      const safe = safeHttpsHref(rawUrl);
+      if (safe && !seenImgs.has(safe)) {
+        seenImgs.add(safe);
+        list.push({
+          imageUrl: safe,
+          eyebrow: card.label,
+          title: card.workspaceName,
+          subtitle: card.microsite.tagline || card.perkTitle,
+        });
+      }
+    }
+
+    const featuredWithImages = flatDishes.filter(
+      (entry) => entry.item.featured && safeHttpsHref(entry.item.imageUrl)
+    );
+    const otherWithImages = flatDishes.filter(
+      (entry) => !entry.item.featured && safeHttpsHref(entry.item.imageUrl)
+    );
+
+    for (const entry of [...featuredWithImages, ...otherWithImages]) {
+      if (list.length >= 5) break;
+      const safe = safeHttpsHref(entry.item.imageUrl);
+      if (!safe || seenImgs.has(safe)) continue;
+      seenImgs.add(safe);
+      list.push({
+        imageUrl: safe,
+        eyebrow: entry.item.tag || entry.sectionTitle,
+        title: entry.item.name,
+        subtitle: entry.item.price || entry.item.description,
+        href: `/c/${encodeURIComponent(card.code)}/menu/${encodeURIComponent(entry.item.slug)}`,
+      });
+    }
+
+    if (list.length === 0) {
+      list.push({
+        imageUrl: null,
+        eyebrow: card.label,
+        title: card.workspaceName,
+        subtitle: card.microsite.tagline || card.perkTitle,
+      });
+    }
+
+    return list;
+  }, [card.code, card.label, card.microsite.heroImages, card.microsite.tagline, card.perkTitle, card.workspaceName, flatDishes]);
+
+  useEffect(() => {
+    if (slides.length <= 1) return;
+    const timer = window.setInterval(() => {
+      setSlideIdx((prev) => (prev + 1) % slides.length);
+    }, 4500);
+    return () => window.clearInterval(timer);
+  }, [slides.length]);
+
+  const quickDishSuggestions = useMemo(() => {
+    return flatDishes.slice(0, 8).map((entry) => entry.item.name);
+  }, [flatDishes]);
+
+  const visibleDishes = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return flatDishes.filter(({ sectionTitle, item }) => {
+      if (selectedCategory !== "ALL" && sectionTitle !== selectedCategory) return false;
+      if (!q) return true;
+      return (
+        item.name.toLowerCase().includes(q) ||
+        sectionTitle.toLowerCase().includes(q) ||
+        (item.description?.toLowerCase().includes(q) ?? false) ||
+        (item.tag?.toLowerCase().includes(q) ?? false)
+      );
+    });
+  }, [flatDishes, searchQuery, selectedCategory]);
 
   useEffect(() => {
     try {
@@ -131,9 +224,16 @@ export function VipTapCard({ card }: { card: PublicQrPayload }) {
         });
       }
     } catch {
-      // sessionStorage may be unavailable in strict private browsing modes.
+      // sessionStorage may be unavailable in private browsing modes.
     }
   }, [storageKey, card.workspaceName, card.perkTitle, card.termsText, card.googleReviewUrl]);
+
+  useEffect(() => {
+    if (initialFavoriteDish && !result) {
+      setDish1(initialFavoriteDish);
+      setSheetOpen(true);
+    }
+  }, [initialFavoriteDish, result]);
 
   useEffect(() => {
     if (!sheetOpen) return;
@@ -199,7 +299,7 @@ export function VipTapCard({ card }: { card: PublicQrPayload }) {
       try {
         window.sessionStorage.setItem(storageKey, JSON.stringify(sanitized));
       } catch {
-        // Ignore storage quota/privacy errors.
+        // Ignore storage errors.
       }
     } catch {
       setSubmitError("Network error. Please try again.");
@@ -257,23 +357,35 @@ export function VipTapCard({ card }: { card: PublicQrPayload }) {
     const passReviewUrl = safeHttpsHref(result.googleReviewUrl);
 
     return (
-      <main className="min-h-screen flex items-center justify-center bg-[var(--background)] text-[var(--foreground)] px-4 py-8">
-        <div className="w-full max-w-md overflow-hidden border border-[var(--border)] rounded-2xl bg-[var(--card)] shadow-sm">
+      <main
+        className="min-h-screen flex items-center justify-center px-4 py-8"
+        style={{ backgroundColor: theme.pageBg, color: theme.text }}
+      >
+        <div
+          className="w-full max-w-md overflow-hidden border rounded-2xl shadow-sm"
+          style={{ backgroundColor: theme.surface, borderColor: theme.border }}
+        >
           <div className="p-7 text-center space-y-3">
             <div
-              className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--secondary)] text-sm font-semibold tracking-wider text-[var(--foreground)]"
+              className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border text-sm font-bold tracking-wider"
+              style={{
+                backgroundColor: theme.surfaceMuted,
+                borderColor: theme.border,
+                color: theme.text,
+              }}
               aria-hidden="true"
             >
               {initials}
             </div>
             <div className="space-y-1">
-              <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-[var(--muted-foreground)]">
+              <p
+                className="text-[11px] font-semibold uppercase tracking-[0.16em]"
+                style={{ color: theme.textMuted }}
+              >
                 {result.workspaceName}
               </p>
-              <h1 className="text-2xl font-semibold tracking-tight">
-                Welcome, {result.firstName}
-              </h1>
-              <p className="text-sm text-[var(--muted-foreground)]">
+              <h1 className="text-2xl font-bold tracking-tight">Welcome, {result.firstName}</h1>
+              <p className="text-sm" style={{ color: theme.textMuted }}>
                 {result.alreadyIssued
                   ? "Your active VIP pass is ready below."
                   : "Show this pass to your server to redeem."}
@@ -281,48 +393,60 @@ export function VipTapCard({ card }: { card: PublicQrPayload }) {
             </div>
           </div>
 
-          <div className="border-t border-dashed border-[var(--border)]" />
+          <div className="border-t border-dashed" style={{ borderColor: theme.border }} />
 
           <div className="p-7 space-y-5">
-            <div className="rounded-xl border border-[var(--border)] bg-[var(--secondary)] p-5 text-center space-y-3">
-              <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-[var(--muted-foreground)]">
+            <div
+              className="rounded-xl border p-5 text-center space-y-3"
+              style={{ backgroundColor: theme.surfaceMuted, borderColor: theme.border }}
+            >
+              <p
+                className="text-[11px] font-semibold uppercase tracking-[0.16em]"
+                style={{ color: theme.textMuted }}
+              >
                 VIP Voucher Code
               </p>
               <p className="text-3xl font-mono font-bold tracking-widest tabular-nums select-all">
                 {result.voucherCode}
               </p>
-              <p className="text-sm font-medium">{result.perkTitle}</p>
+              <p className="text-sm font-semibold">{result.perkTitle}</p>
               <button
                 type="button"
                 onClick={handleCopyCode}
-                className="inline-flex h-9 items-center justify-center rounded-md border border-[var(--border)] bg-[var(--background)] px-4 text-xs font-medium hover:bg-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]/40 transition-colors cursor-pointer"
+                className="inline-flex h-9 items-center justify-center rounded-md border px-4 text-xs font-semibold transition-colors cursor-pointer"
+                style={{
+                  backgroundColor: theme.surface,
+                  borderColor: theme.border,
+                  color: theme.text,
+                }}
               >
                 {copiedCode ? "Copied" : "Copy Code"}
               </button>
             </div>
 
             {result.welcomeQueued && (
-              <p className="text-xs text-center text-[var(--muted-foreground)] leading-relaxed">
+              <p className="text-xs text-center leading-relaxed" style={{ color: theme.textMuted }}>
                 We have also queued a confirmation to your WhatsApp. Reply STOP anytime to opt out.
               </p>
             )}
 
             {result.termsText && (
-              <p className="text-xs text-[var(--muted-foreground)] text-center leading-relaxed">
+              <p className="text-xs text-center leading-relaxed" style={{ color: theme.textMuted }}>
                 {result.termsText}
               </p>
             )}
 
             {passReviewUrl && (
-              <div className="border-t border-[var(--border)] pt-5 space-y-2.5 text-center">
-                <p className="text-sm text-[var(--muted-foreground)]">
+              <div className="border-t pt-5 space-y-2.5 text-center" style={{ borderColor: theme.border }}>
+                <p className="text-sm" style={{ color: theme.textMuted }}>
                   Enjoyed your visit? Share an honest Google review.
                 </p>
                 <a
                   href={passReviewUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="btn-brand inline-flex h-11 w-full items-center justify-center rounded-md px-4 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]/40"
+                  className="inline-flex h-11 w-full items-center justify-center rounded-xl px-4 text-sm font-semibold shadow-sm transition-opacity hover:opacity-95"
+                  style={{ background: theme.accentBg, color: theme.accentText }}
                 >
                   Leave a Google Review
                 </a>
@@ -333,14 +457,16 @@ export function VipTapCard({ card }: { card: PublicQrPayload }) {
               <button
                 type="button"
                 onClick={() => setShowPass(false)}
-                className="text-xs font-medium text-[var(--foreground)] underline underline-offset-4 hover:opacity-80 transition-opacity cursor-pointer"
+                className="text-xs font-semibold underline underline-offset-4 hover:opacity-80 cursor-pointer"
+                style={{ color: theme.text }}
               >
                 Back to Menu &amp; Venue
               </button>
               <button
                 type="button"
                 onClick={handleReset}
-                className="text-xs text-[var(--muted-foreground)] underline underline-offset-4 hover:text-[var(--foreground)] transition-colors cursor-pointer"
+                className="text-xs underline underline-offset-4 hover:opacity-80 cursor-pointer"
+                style={{ color: theme.textMuted }}
               >
                 Register another guest
               </button>
@@ -351,253 +477,511 @@ export function VipTapCard({ card }: { card: PublicQrPayload }) {
     );
   }
 
-  const activeSection = menuSections[activeMenuIdx] || menuSections[0] || null;
+  const currentSlide = slides[slideIdx % slides.length];
+
+  const handleOpenVip = () => {
+    if (result) {
+      setShowPass(true);
+    } else {
+      setSheetOpen(true);
+    }
+  };
 
   return (
-    <main className="min-h-screen bg-[var(--background)] text-[var(--foreground)] px-4 py-8">
-      <div className="mx-auto w-full max-w-lg space-y-5">
-        {/* Hero & VIP Perk Card */}
-        <section className="border border-[var(--border)] rounded-2xl bg-[var(--card)] shadow-sm p-6 sm:p-7 space-y-5">
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-center gap-3.5 min-w-0">
-              <div
-                className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--secondary)] text-sm font-semibold tracking-wider text-[var(--foreground)]"
-                aria-hidden="true"
-              >
+    <div
+      className="min-h-screen"
+      style={{ backgroundColor: theme.pageBg, color: theme.text }}
+    >
+      <div
+        className="mx-auto min-h-screen w-full max-w-lg flex flex-col shadow-sm"
+        style={{ backgroundColor: theme.surface }}
+      >
+        {/* Top Hero Meal Slideshow */}
+        <header
+          className="relative h-72 w-full overflow-hidden shrink-0"
+          style={{ backgroundImage: theme.heroGradient }}
+        >
+          {currentSlide.imageUrl && (
+            <img
+              src={currentSlide.imageUrl}
+              alt={currentSlide.title}
+              className="h-full w-full object-cover transition-all duration-700"
+            />
+          )}
+
+          <div
+            className="pointer-events-none absolute inset-0"
+            style={{
+              background:
+                "linear-gradient(180deg, rgba(0,0,0,0.45) 0%, rgba(0,0,0,0.18) 45%, rgba(0,0,0,0.78) 100%)",
+            }}
+          />
+
+          {/* Top Bar */}
+          <div className="absolute top-4 inset-x-4 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/15 backdrop-blur-md border border-white/25 text-xs font-bold text-white">
                 {initials}
               </div>
-              <div className="min-w-0">
-                <h1 className="text-xl font-semibold tracking-tight truncate">
-                  {card.workspaceName}
-                </h1>
-                {card.microsite.tagline && (
-                  <p className="text-xs text-[var(--muted-foreground)] mt-0.5 leading-relaxed">
-                    {card.microsite.tagline}
-                  </p>
-                )}
-              </div>
+              <span className="text-xs font-semibold tracking-wide text-white truncate drop-shadow-sm">
+                {card.workspaceName}
+              </span>
             </div>
-            <span className="shrink-0 rounded-full border border-[var(--border)] bg-[var(--secondary)] px-2.5 py-0.5 text-[10px] font-medium text-[var(--muted-foreground)]">
+            <span className="shrink-0 rounded-full bg-white/15 backdrop-blur-md border border-white/25 px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-white">
               {card.label}
             </span>
           </div>
 
-          {(card.microsite.address || card.microsite.openingHours) && (
-            <div className="space-y-1 text-xs text-[var(--muted-foreground)]">
-              {card.microsite.address && <p>{card.microsite.address}</p>}
-              {card.microsite.openingHours && <p>{card.microsite.openingHours}</p>}
-            </div>
-          )}
-
-          <div className="rounded-xl border border-[var(--border)] bg-[var(--secondary)]/60 p-4 space-y-3">
-            <div className="space-y-1">
-              <p className="text-[10px] font-medium uppercase tracking-[0.16em] text-[var(--muted-foreground)]">
-                VIP Club Offer
-              </p>
-              <h2 className="text-lg font-semibold tracking-tight">{card.perkTitle}</h2>
-              {card.perkDescription && (
-                <p className="text-xs text-[var(--muted-foreground)] leading-relaxed">
-                  {card.perkDescription}
-                </p>
-              )}
-            </div>
-
-            {result ? (
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowPass(true)}
-                  className="btn-brand flex-1 h-11 rounded-md px-4 text-sm font-semibold cursor-pointer"
-                >
-                  View My VIP Pass ({result.voucherCode})
-                </button>
-              </div>
+          {/* Slide Copy */}
+          <div className="absolute bottom-10 inset-x-5 text-white space-y-1">
+            <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-white/80">
+              {currentSlide.eyebrow}
+            </p>
+            {currentSlide.href ? (
+              <Link href={currentSlide.href} className="block group">
+                <h1 className="text-2xl font-bold tracking-tight leading-tight text-white group-hover:underline">
+                  {currentSlide.title}
+                </h1>
+              </Link>
             ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setSheetOpen(true)}
-                  className="btn-brand w-full h-11 rounded-md px-4 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]/40 cursor-pointer"
-                >
-                  Claim VIP Perk
-                </button>
-                <p className="text-[11px] text-center text-[var(--muted-foreground)]">
-                  Takes 15 seconds · Instant VIP voucher
-                </p>
-              </>
+              <h1 className="text-2xl font-bold tracking-tight leading-tight text-white">
+                {currentSlide.title}
+              </h1>
             )}
-
-            {card.termsText && (
-              <p className="text-[11px] text-[var(--muted-foreground)] leading-relaxed">
-                {card.termsText}
+            {currentSlide.subtitle && (
+              <p className="text-xs text-white/85 line-clamp-2 max-w-sm">
+                {currentSlide.subtitle}
               </p>
             )}
           </div>
-        </section>
 
-        {/* Digital Menu */}
-        {activeSection && (
-          <section className="border border-[var(--border)] rounded-2xl bg-[var(--card)] shadow-sm p-6 space-y-4">
-            <div className="space-y-1">
-              <p className="text-[10px] font-medium uppercase tracking-[0.16em] text-[var(--muted-foreground)]">
-                Digital Menu
-              </p>
-              <h2 className="text-lg font-semibold tracking-tight">Menu</h2>
+          {/* Slideshow Dots */}
+          {slides.length > 1 && (
+            <div className="absolute bottom-8 right-5 flex items-center gap-1.5">
+              {slides.map((_, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => setSlideIdx(idx)}
+                  aria-label={`Show slide ${idx + 1}`}
+                  className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                    idx === slideIdx ? "w-5 bg-white" : "w-1.5 bg-white/45"
+                  }`}
+                />
+              ))}
             </div>
+          )}
+        </header>
 
-            {menuSections.length > 1 && (
-              <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                {menuSections.map((section, idx) => {
-                  const active = idx === activeMenuIdx;
-                  return (
-                    <button
-                      key={`${section.title}-${idx}`}
-                      type="button"
-                      onClick={() => setActiveMenuIdx(idx)}
-                      className={`shrink-0 h-8 px-3 rounded-full border text-xs font-semibold transition-colors cursor-pointer ${
-                        active
-                          ? "btn-brand"
-                          : "border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-                      }`}
-                    >
-                      {section.title}
-                    </button>
-                  );
-                })}
+        {/* Overlapping Rounded App Sheet */}
+        <main
+          className="relative -mt-6 flex-1 rounded-t-3xl px-5 pt-5 pb-28 space-y-5"
+          style={{ backgroundColor: theme.surface }}
+        >
+          {/* Search Bar */}
+          <div className="relative">
+            <Search
+              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2"
+              style={{ color: theme.textMuted }}
+            />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                if (activeTab !== "menu") setActiveTab("menu");
+              }}
+              placeholder="Search dishes..."
+              aria-label="Search menu dishes"
+              className="w-full h-11 rounded-full border pl-10 pr-4 text-sm focus:outline-none"
+              style={{
+                backgroundColor: theme.surfaceMuted,
+                borderColor: theme.border,
+                color: theme.text,
+              }}
+            />
+          </div>
+
+          {/* Main Section Tabs */}
+          <div className="flex items-center border-b gap-6" style={{ borderColor: theme.border }}>
+            {(
+              [
+                { key: "menu", label: "Menu" },
+                { key: "events", label: "Events" },
+                { key: "info", label: "Reviews & Info" },
+              ] as const
+            ).map((t) => {
+              const active = activeTab === t.key;
+              return (
+                <button
+                  key={t.key}
+                  type="button"
+                  onClick={() => setActiveTab(t.key)}
+                  className="relative pb-2.5 text-sm font-bold transition-colors cursor-pointer"
+                  style={{ color: active ? theme.text : theme.textMuted }}
+                >
+                  {t.label}
+                  {active && (
+                    <span
+                      className="absolute bottom-0 inset-x-0 h-0.5 rounded-full"
+                      style={{ background: theme.accentBg }}
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* TAB: MENU */}
+          {activeTab === "menu" && (
+            <div className="space-y-5">
+              {menuSections.length > 0 && (
+                <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCategory("ALL")}
+                    className="shrink-0 h-8 px-3.5 rounded-full border text-xs font-semibold transition-all cursor-pointer"
+                    style={
+                      selectedCategory === "ALL"
+                        ? { background: theme.accentBg, color: theme.accentText, borderColor: "transparent" }
+                        : { backgroundColor: theme.surfaceMuted, color: theme.textMuted, borderColor: theme.border }
+                    }
+                  >
+                    All
+                  </button>
+                  {menuSections.map((section) => {
+                    const active = selectedCategory === section.title;
+                    return (
+                      <button
+                        key={section.title}
+                        type="button"
+                        onClick={() => setSelectedCategory(section.title)}
+                        className="shrink-0 h-8 px-3.5 rounded-full border text-xs font-semibold transition-all cursor-pointer"
+                        style={
+                          active
+                            ? { background: theme.accentBg, color: theme.accentText, borderColor: "transparent" }
+                            : { backgroundColor: theme.surfaceMuted, color: theme.textMuted, borderColor: theme.border }
+                        }
+                      >
+                        {section.title}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {visibleDishes.length > 0 ? (
+                <div className="grid grid-cols-2 gap-3.5">
+                  {visibleDishes.map(({ sectionTitle, item }) => {
+                    const img = safeHttpsHref(item.imageUrl);
+                    return (
+                      <Link
+                        key={item.slug}
+                        href={`/c/${encodeURIComponent(card.code)}/menu/${encodeURIComponent(item.slug)}`}
+                        className="group overflow-hidden rounded-2xl border flex flex-col transition-transform active:scale-[0.98]"
+                        style={{
+                          backgroundColor: theme.surface,
+                          borderColor: theme.border,
+                        }}
+                      >
+                        <div
+                          className="relative aspect-[4/3] w-full overflow-hidden shrink-0"
+                          style={{ backgroundImage: img ? undefined : theme.heroGradient }}
+                        >
+                          {img ? (
+                            <img
+                              src={img}
+                              alt={item.name}
+                              loading="lazy"
+                              className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                            />
+                          ) : (
+                            <div className="flex h-full w-full items-center justify-center p-3 text-center">
+                              <span className="text-[11px] font-bold uppercase tracking-wider text-white/85">
+                                {sectionTitle}
+                              </span>
+                            </div>
+                          )}
+                          {item.tag && (
+                            <span
+                              className="absolute top-2 left-2 rounded-full px-2 py-0.5 text-[10px] font-semibold shadow-sm"
+                              style={{ background: theme.accentBg, color: theme.accentText }}
+                            >
+                              {item.tag}
+                            </span>
+                          )}
+                        </div>
+                        <div className="p-3 flex flex-col gap-1 flex-1">
+                          <h3 className="text-sm font-bold leading-snug line-clamp-1">
+                            {item.name}
+                          </h3>
+                          {item.description && (
+                            <p
+                              className="text-[11px] leading-snug line-clamp-2 flex-1"
+                              style={{ color: theme.textMuted }}
+                            >
+                              {item.description}
+                            </p>
+                          )}
+                          {item.price && (
+                            <p className="text-sm font-bold tabular-nums pt-0.5">
+                              {item.price}
+                            </p>
+                          )}
+                        </div>
+                      </Link>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div
+                  className="rounded-2xl border border-dashed p-6 text-center text-xs"
+                  style={{ borderColor: theme.border, color: theme.textMuted }}
+                >
+                  {menuSections.length === 0
+                    ? "Menu coming soon. Tap VIP below to claim your perk."
+                    : "No dishes match your search."}
+                </div>
+              )}
+
+              {/* Featured VIP Club Promo Banner */}
+              <div
+                className="rounded-2xl border p-4 space-y-3"
+                style={{ backgroundColor: theme.surfaceMuted, borderColor: theme.border }}
+              >
+                <div className="space-y-0.5">
+                  <p
+                    className="text-[10px] font-bold uppercase tracking-[0.16em]"
+                    style={{ color: theme.textMuted }}
+                  >
+                    VIP Club Perk
+                  </p>
+                  <h2 className="text-base font-bold tracking-tight">{card.perkTitle}</h2>
+                  {card.perkDescription && (
+                    <p className="text-xs leading-relaxed" style={{ color: theme.textMuted }}>
+                      {card.perkDescription}
+                    </p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={handleOpenVip}
+                  className="w-full h-11 rounded-xl text-sm font-semibold shadow-sm transition-opacity hover:opacity-95 cursor-pointer"
+                  style={{ background: theme.accentBg, color: theme.accentText }}
+                >
+                  {result ? `View My VIP Pass (${result.voucherCode})` : "Claim VIP Perk"}
+                </button>
               </div>
-            )}
+            </div>
+          )}
 
-            <div className="divide-y divide-[var(--border)]">
-              {activeSection.items.map((item, idx) => (
-                <div key={`${item.name}-${idx}`} className="py-3 flex items-start justify-between gap-4">
-                  <div className="min-w-0 space-y-0.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="text-sm font-medium text-[var(--foreground)]">{item.name}</p>
-                      {item.tag && (
-                        <span className="rounded-full border border-[var(--border)] bg-[var(--secondary)] px-2 py-0.5 text-[10px] font-medium text-[var(--muted-foreground)]">
-                          {item.tag}
-                        </span>
-                      )}
-                    </div>
-                    {item.description && (
-                      <p className="text-xs text-[var(--muted-foreground)] leading-relaxed">
-                        {item.description}
+          {/* TAB: EVENTS */}
+          {activeTab === "events" && (
+            <div className="space-y-3">
+              {events.length > 0 ? (
+                events.map((event, idx) => (
+                  <div
+                    key={`${event.title}-${idx}`}
+                    className="rounded-2xl border p-4 space-y-1.5"
+                    style={{ backgroundColor: theme.surfaceMuted, borderColor: theme.border }}
+                  >
+                    {event.dateLabel && (
+                      <p
+                        className="text-[11px] font-bold uppercase tracking-wider"
+                        style={{ color: theme.textMuted }}
+                      >
+                        {event.dateLabel}
+                      </p>
+                    )}
+                    <h3 className="text-base font-bold tracking-tight">{event.title}</h3>
+                    {event.description && (
+                      <p className="text-xs leading-relaxed" style={{ color: theme.textMuted }}>
+                        {event.description}
                       </p>
                     )}
                   </div>
-                  {item.price && (
-                    <span className="shrink-0 text-sm font-medium tabular-nums text-[var(--foreground)]">
-                      {item.price}
-                    </span>
-                  )}
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
-
-        {/* Upcoming Events & News */}
-        {events.length > 0 && (
-          <section className="border border-[var(--border)] rounded-2xl bg-[var(--card)] shadow-sm p-6 space-y-4">
-            <div className="space-y-1">
-              <p className="text-[10px] font-medium uppercase tracking-[0.16em] text-[var(--muted-foreground)]">
-                What&apos;s On
-              </p>
-              <h2 className="text-lg font-semibold tracking-tight">Upcoming Events &amp; News</h2>
-            </div>
-
-            <div className="space-y-3">
-              {events.map((event, idx) => (
+                ))
+              ) : (
                 <div
-                  key={`${event.title}-${idx}`}
-                  className="rounded-xl border border-[var(--border)] bg-[var(--secondary)]/50 p-4 space-y-1"
+                  className="rounded-2xl border border-dashed p-6 text-center text-xs"
+                  style={{ borderColor: theme.border, color: theme.textMuted }}
                 >
-                  {event.dateLabel && (
-                    <p className="text-[11px] font-medium uppercase tracking-wider text-[var(--muted-foreground)]">
-                      {event.dateLabel}
+                  No upcoming events posted yet.
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* TAB: REVIEWS & INFO */}
+          {activeTab === "info" && (
+            <div className="space-y-4">
+              {(card.microsite.tagline || card.microsite.address || card.microsite.openingHours) && (
+                <div
+                  className="rounded-2xl border p-5 space-y-2"
+                  style={{ backgroundColor: theme.surfaceMuted, borderColor: theme.border }}
+                >
+                  <h2 className="text-base font-bold tracking-tight">{card.workspaceName}</h2>
+                  {card.microsite.tagline && (
+                    <p className="text-xs leading-relaxed" style={{ color: theme.textMuted }}>
+                      {card.microsite.tagline}
                     </p>
                   )}
-                  <h3 className="text-sm font-semibold">{event.title}</h3>
-                  {event.description && (
-                    <p className="text-xs text-[var(--muted-foreground)] leading-relaxed">
-                      {event.description}
+                  {card.microsite.address && (
+                    <p className="text-xs font-medium">{card.microsite.address}</p>
+                  )}
+                  {card.microsite.openingHours && (
+                    <p className="text-xs" style={{ color: theme.textMuted }}>
+                      {card.microsite.openingHours}
                     </p>
                   )}
                 </div>
-              ))}
-            </div>
-          </section>
-        )}
+              )}
 
-        {/* Reviews & Socials */}
-        {(cardReviewUrl || socialLinks.length > 0) && (
-          <section className="border border-[var(--border)] rounded-2xl bg-[var(--card)] shadow-sm p-6 space-y-4">
-            {cardReviewUrl && (
-              <div className="space-y-2.5 text-center">
-                <p className="text-sm text-[var(--muted-foreground)]">
-                  Enjoyed your visit at {card.workspaceName}?
-                </p>
+              {cardReviewUrl && (
                 <a
                   href={cardReviewUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex h-11 w-full items-center justify-center rounded-md border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--accent)] px-4 text-sm font-medium transition-colors"
+                  className="flex h-12 w-full items-center justify-center rounded-xl text-sm font-semibold shadow-sm transition-opacity hover:opacity-95"
+                  style={{ background: theme.accentBg, color: theme.accentText }}
                 >
                   Leave an Honest Google Review
                 </a>
-              </div>
-            )}
+              )}
 
-            {socialLinks.length > 0 && (
-              <div className={cardReviewUrl ? "border-t border-[var(--border)] pt-4 space-y-2.5" : "space-y-2.5"}>
-                <p className="text-[10px] font-medium uppercase tracking-[0.16em] text-[var(--muted-foreground)] text-center">
-                  Connect With Us
-                </p>
-                <div className="flex flex-wrap items-center justify-center gap-2">
-                  {socialLinks.map((link) => (
-                    <a
-                      key={link.label}
-                      href={link.href}
-                      {...(link.external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
-                      className="inline-flex h-9 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--secondary)]/60 hover:bg-[var(--accent)] px-4 text-xs font-medium transition-colors"
-                    >
-                      {link.label}
-                    </a>
-                  ))}
+              {socialLinks.length > 0 && (
+                <div className="space-y-2.5">
+                  <p
+                    className="text-[10px] font-bold uppercase tracking-[0.16em]"
+                    style={{ color: theme.textMuted }}
+                  >
+                    Connect With Us
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {socialLinks.map((link) => (
+                      <a
+                        key={link.label}
+                        href={link.href}
+                        {...(link.external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+                        className="inline-flex h-10 items-center justify-center rounded-full border px-4 text-xs font-semibold transition-colors"
+                        style={{
+                          backgroundColor: theme.surfaceMuted,
+                          borderColor: theme.border,
+                          color: theme.text,
+                        }}
+                      >
+                        {link.label}
+                      </a>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            )}
-          </section>
-        )}
+              )}
+
+              {card.termsText && (
+                <p className="text-xs leading-relaxed" style={{ color: theme.textMuted }}>
+                  {card.termsText}
+                </p>
+              )}
+            </div>
+          )}
+        </main>
+
+        {/* Fixed Bottom Mobile App Navbar */}
+        <nav
+          aria-label="Venue navigation"
+          className="fixed bottom-0 inset-x-0 z-40 border-t backdrop-blur-md"
+          style={{ backgroundColor: theme.dockBg, borderColor: theme.border }}
+        >
+          <div className="mx-auto w-full max-w-lg grid grid-cols-4 items-center px-2 py-2">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab("menu");
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }}
+              className="flex flex-col items-center gap-0.5 py-1 text-[10px] font-semibold cursor-pointer"
+              style={{ color: activeTab === "menu" ? theme.text : theme.textMuted }}
+            >
+              <Home className="h-4 w-4" />
+              <span>Home</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab("menu");
+                setSelectedCategory("ALL");
+              }}
+              className="flex flex-col items-center gap-0.5 py-1 text-[10px] font-semibold cursor-pointer"
+              style={{ color: activeTab === "menu" ? theme.text : theme.textMuted }}
+            >
+              <UtensilsCrossed className="h-4 w-4" />
+              <span>Menu</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("events")}
+              className="flex flex-col items-center gap-0.5 py-1 text-[10px] font-semibold cursor-pointer"
+              style={{ color: activeTab === "events" ? theme.text : theme.textMuted }}
+            >
+              <Calendar className="h-4 w-4" />
+              <span>Events</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleOpenVip}
+              className="mx-auto flex h-9 items-center gap-1.5 rounded-full px-4 text-xs font-semibold shadow-sm cursor-pointer"
+              style={{ background: theme.accentBg, color: theme.accentText }}
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>VIP</span>
+            </button>
+          </div>
+        </nav>
       </div>
 
       {/* Slide-Up VIP Opt-In Sheet */}
       {sheetOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[var(--background)]/80 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
           aria-label="Claim VIP Perk"
           onClick={() => setSheetOpen(false)}
         >
           <div
-            className="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] shadow-2xl p-6 space-y-5"
+            className="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-2xl border shadow-2xl p-6 space-y-5"
+            style={{
+              backgroundColor: theme.surface,
+              borderColor: theme.border,
+              color: theme.text,
+            }}
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="mx-auto h-1 w-10 rounded-full bg-[var(--border)] sm:hidden" aria-hidden="true" />
+            <div
+              className="mx-auto h-1 w-10 rounded-full sm:hidden"
+              style={{ backgroundColor: theme.border }}
+              aria-hidden="true"
+            />
 
             <div className="flex items-start justify-between gap-3">
               <div className="space-y-0.5">
-                <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--muted-foreground)]">
+                <p
+                  className="text-[11px] font-semibold uppercase tracking-[0.14em]"
+                  style={{ color: theme.textMuted }}
+                >
                   {card.workspaceName}
                 </p>
-                <h2 className="text-lg font-semibold tracking-tight">{card.perkTitle}</h2>
+                <h2 className="text-lg font-bold tracking-tight">{card.perkTitle}</h2>
               </div>
               <button
                 type="button"
                 onClick={() => setSheetOpen(false)}
                 aria-label="Close"
-                className="p-1.5 rounded-md text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--accent)] cursor-pointer"
+                className="p-1.5 rounded-md cursor-pointer"
+                style={{ color: theme.textMuted }}
               >
                 <X className="h-4 w-4" />
               </button>
@@ -607,7 +991,8 @@ export function VipTapCard({ card }: { card: PublicQrPayload }) {
               <div className="space-y-1.5">
                 <label
                   htmlFor="fullName"
-                  className="text-xs font-medium text-[var(--muted-foreground)] block"
+                  className="text-xs font-semibold block"
+                  style={{ color: theme.textMuted }}
                 >
                   Full Name
                 </label>
@@ -621,14 +1006,20 @@ export function VipTapCard({ card }: { card: PublicQrPayload }) {
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   placeholder="e.g. Rudo Moyo"
-                  className="w-full h-11 rounded-md border border-[var(--input)] bg-[var(--background)] px-3.5 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--ring)]/40"
+                  className="w-full h-11 rounded-md border px-3.5 text-sm focus:outline-none"
+                  style={{
+                    backgroundColor: theme.surfaceMuted,
+                    borderColor: theme.border,
+                    color: theme.text,
+                  }}
                 />
               </div>
 
               <div className="space-y-1.5">
                 <label
                   htmlFor="phone"
-                  className="text-xs font-medium text-[var(--muted-foreground)] block"
+                  className="text-xs font-semibold block"
+                  style={{ color: theme.textMuted }}
                 >
                   WhatsApp Number
                 </label>
@@ -642,42 +1033,41 @@ export function VipTapCard({ card }: { card: PublicQrPayload }) {
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   placeholder={phonePlaceholder}
-                  className="w-full h-11 rounded-md border border-[var(--input)] bg-[var(--background)] px-3.5 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-[var(--ring)]/40"
+                  className="w-full h-11 rounded-md border px-3.5 text-sm tabular-nums focus:outline-none"
+                  style={{
+                    backgroundColor: theme.surfaceMuted,
+                    borderColor: theme.border,
+                    color: theme.text,
+                  }}
                 />
               </div>
 
               <div className="space-y-2">
-                <span className="text-xs font-medium text-[var(--muted-foreground)] block">
-                  Your Top 3 Favourite Dishes <span className="font-normal opacity-80">(optional)</span>
+                <span className="text-xs font-semibold block" style={{ color: theme.textMuted }}>
+                  Top 3 Favourite Dishes <span className="font-normal opacity-80">(optional)</span>
                 </span>
                 <div className="space-y-2">
-                  <input
-                    type="text"
-                    maxLength={60}
-                    value={dish1}
-                    onChange={(e) => setDish1(e.target.value)}
-                    placeholder="Favourite dish 1"
-                    aria-label="Favourite dish 1"
-                    className="w-full h-10 rounded-md border border-[var(--input)] bg-[var(--background)] px-3.5 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--ring)]/40"
-                  />
-                  <input
-                    type="text"
-                    maxLength={60}
-                    value={dish2}
-                    onChange={(e) => setDish2(e.target.value)}
-                    placeholder="Favourite dish 2"
-                    aria-label="Favourite dish 2"
-                    className="w-full h-10 rounded-md border border-[var(--input)] bg-[var(--background)] px-3.5 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--ring)]/40"
-                  />
-                  <input
-                    type="text"
-                    maxLength={60}
-                    value={dish3}
-                    onChange={(e) => setDish3(e.target.value)}
-                    placeholder="Favourite dish 3"
-                    aria-label="Favourite dish 3"
-                    className="w-full h-10 rounded-md border border-[var(--input)] bg-[var(--background)] px-3.5 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--ring)]/40"
-                  />
+                  {[
+                    { val: dish1, set: setDish1, ph: "Favourite dish 1" },
+                    { val: dish2, set: setDish2, ph: "Favourite dish 2" },
+                    { val: dish3, set: setDish3, ph: "Favourite dish 3" },
+                  ].map((field, idx) => (
+                    <input
+                      key={idx}
+                      type="text"
+                      maxLength={60}
+                      value={field.val}
+                      onChange={(e) => field.set(e.target.value)}
+                      placeholder={field.ph}
+                      aria-label={field.ph}
+                      className="w-full h-10 rounded-md border px-3.5 text-sm focus:outline-none"
+                      style={{
+                        backgroundColor: theme.surfaceMuted,
+                        borderColor: theme.border,
+                        color: theme.text,
+                      }}
+                    />
+                  ))}
                 </div>
                 {quickDishSuggestions.length > 0 && (
                   <div className="flex flex-wrap gap-1.5 pt-1">
@@ -686,7 +1076,12 @@ export function VipTapCard({ card }: { card: PublicQrPayload }) {
                         key={dish}
                         type="button"
                         onClick={() => fillNextDishSlot(dish)}
-                        className="rounded-full border border-[var(--border)] bg-[var(--secondary)]/70 hover:bg-[var(--accent)] px-2.5 py-1 text-[11px] text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors cursor-pointer"
+                        className="rounded-full border px-2.5 py-1 text-[11px] font-medium cursor-pointer"
+                        style={{
+                          backgroundColor: theme.surfaceMuted,
+                          borderColor: theme.border,
+                          color: theme.textMuted,
+                        }}
                       >
                         + {dish}
                       </button>
@@ -696,8 +1091,8 @@ export function VipTapCard({ card }: { card: PublicQrPayload }) {
               </div>
 
               <div className="space-y-2">
-                <span className="text-xs font-medium text-[var(--muted-foreground)] block">
-                  Quick Experience Rating &amp; Review <span className="font-normal opacity-80">(optional)</span>
+                <span className="text-xs font-semibold block" style={{ color: theme.textMuted }}>
+                  Quick Rating &amp; Review <span className="font-normal opacity-80">(optional)</span>
                 </span>
                 <div className="flex items-center gap-2" role="group" aria-label="Experience rating">
                   {[1, 2, 3, 4, 5].map((value) => {
@@ -708,11 +1103,12 @@ export function VipTapCard({ card }: { card: PublicQrPayload }) {
                         type="button"
                         onClick={() => setReviewRating(active ? null : value)}
                         aria-pressed={active}
-                        className={`flex-1 h-10 rounded-md border text-sm font-semibold tabular-nums transition-colors cursor-pointer ${
+                        className="flex-1 h-10 rounded-md border text-sm font-semibold tabular-nums cursor-pointer"
+                        style={
                           active
-                            ? "btn-brand"
-                            : "border-[var(--input)] bg-[var(--background)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--accent)]"
-                        }`}
+                            ? { background: theme.accentBg, color: theme.accentText, borderColor: "transparent" }
+                            : { backgroundColor: theme.surfaceMuted, borderColor: theme.border, color: theme.textMuted }
+                        }
                       >
                         {value}
                       </button>
@@ -726,14 +1122,20 @@ export function VipTapCard({ card }: { card: PublicQrPayload }) {
                   onChange={(e) => setReviewNote(e.target.value)}
                   placeholder="Share a quick thought about your visit..."
                   aria-label="Review note"
-                  className="w-full rounded-md border border-[var(--input)] bg-[var(--background)] px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--ring)]/40"
+                  className="w-full rounded-md border px-3.5 py-2.5 text-sm focus:outline-none"
+                  style={{
+                    backgroundColor: theme.surfaceMuted,
+                    borderColor: theme.border,
+                    color: theme.text,
+                  }}
                 />
               </div>
 
               <div className="space-y-1.5">
                 <label
                   htmlFor="birthdayMonth"
-                  className="text-xs font-medium text-[var(--muted-foreground)] block"
+                  className="text-xs font-semibold block"
+                  style={{ color: theme.textMuted }}
                 >
                   Birthday Month <span className="font-normal opacity-80">(optional)</span>
                 </label>
@@ -741,7 +1143,12 @@ export function VipTapCard({ card }: { card: PublicQrPayload }) {
                   id="birthdayMonth"
                   value={birthdayMonth}
                   onChange={(e) => setBirthdayMonth(e.target.value)}
-                  className="w-full h-11 rounded-md border border-[var(--input)] bg-[var(--background)] px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--ring)]/40"
+                  className="w-full h-11 rounded-md border px-3 text-sm focus:outline-none"
+                  style={{
+                    backgroundColor: theme.surfaceMuted,
+                    borderColor: theme.border,
+                    color: theme.text,
+                  }}
                 >
                   <option value="">Prefer not to say</option>
                   {MONTHS.map((name, idx) => (
@@ -752,12 +1159,15 @@ export function VipTapCard({ card }: { card: PublicQrPayload }) {
                 </select>
               </div>
 
-              <label className="flex items-start gap-2.5 text-xs text-[var(--muted-foreground)] leading-relaxed cursor-pointer pt-1">
+              <label
+                className="flex items-start gap-2.5 text-xs leading-relaxed cursor-pointer pt-1"
+                style={{ color: theme.textMuted }}
+              >
                 <input
                   type="checkbox"
                   checked={consentAccepted}
                   onChange={(e) => setConsentAccepted(e.target.checked)}
-                  className="mt-0.5 rounded border-[var(--input)]"
+                  className="mt-0.5 rounded"
                   required
                 />
                 <span>
@@ -775,7 +1185,8 @@ export function VipTapCard({ card }: { card: PublicQrPayload }) {
               <button
                 type="submit"
                 disabled={submitting}
-                className="btn-brand w-full h-11 rounded-md px-4 text-sm font-semibold disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]/40 cursor-pointer"
+                className="w-full h-11 rounded-xl px-4 text-sm font-semibold shadow-sm disabled:opacity-50 cursor-pointer"
+                style={{ background: theme.accentBg, color: theme.accentText }}
               >
                 {submitting ? "Generating VIP Pass..." : "Get My VIP Pass"}
               </button>
@@ -783,6 +1194,6 @@ export function VipTapCard({ card }: { card: PublicQrPayload }) {
           </div>
         </div>
       )}
-    </main>
+    </div>
   );
 }
