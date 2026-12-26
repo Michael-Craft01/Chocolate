@@ -52,7 +52,7 @@ env:
 jobs:
   run-engine:
     name: Lead Engine Sweep
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # Elite tier = 180 min/cycle × potential multi-campaign queue → cap at 4h
     timeout-minutes: 240
 
