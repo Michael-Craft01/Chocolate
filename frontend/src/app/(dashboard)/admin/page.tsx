@@ -64,13 +64,13 @@ export default function OperationsConsolePage() {
         sameOriginJson<WorkspaceRow[]>("/api/admin/workspaces"),
         sameOriginJson<AdminHealth>("/api/admin/health"),
         sameOriginJson<{ automationMode?: string; autoRunFrequency?: string }>("/api/settings").catch(
-          () => ({})
+          () => null
         ),
       ]);
       setWorkspaces(wsData);
       setHealth(healthData);
-      setAutomationMode(settingsData.automationMode || "MANUAL");
-      setAutoRunFrequency(settingsData.autoRunFrequency || "MANUAL");
+      setAutomationMode(settingsData?.automationMode || "MANUAL");
+      setAutoRunFrequency(settingsData?.autoRunFrequency || "MANUAL");
       setAuthState("authorized");
     } catch (err) {
       if (err instanceof ApiRequestError) {
