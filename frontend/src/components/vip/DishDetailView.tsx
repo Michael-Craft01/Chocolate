@@ -3,8 +3,12 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Separator } from "@/components/ui/separator";
 import type { VenueMenuItem, VenueThemePreset } from "@/lib/server/microsite";
-import { getVenueTheme } from "./venueThemes";
+import { formatEditorialTitle, getVenueTheme } from "./venueThemes";
 
 interface DishDetailViewProps {
   cardCode: string;
@@ -48,27 +52,63 @@ export function DishDetailView({
   const imageUrl = safeImageSrc(item.imageUrl);
   const backHref = `/c/${encodeURIComponent(cardCode)}`;
   const claimHref = `/c/${encodeURIComponent(cardCode)}?favorite=${encodeURIComponent(item.name)}`;
+  const venueDisplayName = formatEditorialTitle(workspaceName);
+  const sectionDisplayName = formatEditorialTitle(sectionTitle);
+  const dishDisplayName = formatEditorialTitle(item.name);
+
+  const rootVars = {
+    background: theme.pageBackdrop,
+    color: theme.text,
+    ["--background" as string]: theme.surface,
+    ["--foreground" as string]: theme.text,
+    ["--card" as string]: theme.glassBg,
+    ["--card-foreground" as string]: theme.text,
+    ["--primary" as string]: theme.accentBg,
+    ["--primary-foreground" as string]: theme.accentText,
+    ["--secondary" as string]: theme.surfaceMuted,
+    ["--secondary-foreground" as string]: theme.text,
+    ["--muted" as string]: theme.surfaceMuted,
+    ["--muted-foreground" as string]: theme.textMuted,
+    ["--accent" as string]: theme.accentSoft,
+    ["--accent-foreground" as string]: theme.text,
+    ["--border" as string]: theme.border,
+    ["--input" as string]: theme.border,
+    ["--ring" as string]: theme.accentBg,
+    ["--venue-glass-bg" as string]: theme.glassBg,
+    ["--venue-glass-border" as string]: theme.glassBorder,
+    ["--venue-glass-dark-bg" as string]: theme.glassDarkBg,
+    ["--venue-glass-dark-border" as string]: theme.glassDarkBorder,
+    ["--venue-dock-bg" as string]: theme.dockBg,
+  } as React.CSSProperties;
 
   return (
-    <main
-      className="min-h-screen"
-      style={{ backgroundColor: theme.pageBg, color: theme.text }}
-    >
-      <div className="mx-auto min-h-screen w-full max-w-lg flex flex-col" style={{ backgroundColor: theme.surface }}>
-        {/* Full-bleed dish photo hero */}
-        <div className="relative h-80 w-full overflow-hidden shrink-0" style={{ backgroundImage: theme.heroGradient }}>
+    <main className="min-h-screen" style={rootVars}>
+      <div
+        className="mx-auto min-h-screen w-full max-w-[440px] flex flex-col sm:shadow-[0_24px_80px_-24px_rgba(0,0,0,0.16)]"
+        style={{ background: theme.pageBackdrop }}
+      >
+        {/* Full-bleed dish hero */}
+        <div
+          className="relative h-[340px] w-full overflow-hidden shrink-0"
+          style={{ backgroundImage: theme.heroGradient }}
+        >
           {imageUrl ? (
             <img
               src={imageUrl}
-              alt={item.name}
+              alt={dishDisplayName}
               className="h-full w-full object-cover"
             />
           ) : (
-            <div className="flex h-full w-full flex-col items-center justify-center px-6 text-center text-white">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.2em] opacity-80">
-                {workspaceName}
+            <div className="flex h-full w-full flex-col items-center justify-center px-6 text-center">
+              <p className="text-[10.5px] font-medium uppercase tracking-[0.22em] text-white/75">
+                {venueDisplayName}
               </p>
-              <p className="mt-2 text-2xl font-bold tracking-tight">{item.name}</p>
+              <p
+                className="mt-2 font-venue-serif text-[34px] font-semibold leading-tight"
+                style={{ color: theme.heroTitle }}
+              >
+                {dishDisplayName}
+              </p>
             </div>
           )}
 
@@ -76,182 +116,141 @@ export function DishDetailView({
             className="pointer-events-none absolute inset-0"
             style={{
               background:
-                "linear-gradient(180deg, rgba(0,0,0,0.42) 0%, rgba(0,0,0,0) 40%, rgba(0,0,0,0.35) 100%)",
+                "linear-gradient(180deg, rgba(10,9,8,0.40) 0%, transparent 42%, rgba(10,9,8,0.48) 100%)",
             }}
           />
 
-          <Link
-            href={backHref}
-            aria-label="Back to menu"
-            className="absolute top-4 left-4 flex h-10 w-10 items-center justify-center rounded-full shadow-md transition-transform active:scale-95"
-            style={{
-              backgroundColor: theme.surface,
-              color: theme.text,
-            }}
+          <Button
+            asChild
+            size="icon"
+            variant="outline"
+            className="glass-panel absolute top-4 left-4 h-10 w-10 rounded-full border shadow-sm"
           >
-            <ChevronLeft className="h-5 w-5" />
-          </Link>
+            <Link href={backHref} aria-label="Back to menu">
+              <ChevronLeft className="h-5 w-5" strokeWidth={1.75} />
+            </Link>
+          </Button>
 
           {item.tag && (
-            <span
-              className="absolute top-4 right-4 rounded-full px-3 py-1 text-[11px] font-semibold shadow-sm"
-              style={{
-                background: theme.accentBg,
-                color: theme.accentText,
-              }}
+            <Badge
+              variant="outline"
+              className="glass-dark absolute top-4 right-4 rounded-full px-3 py-1 text-[10.5px] font-medium tracking-wide"
+              style={{ color: theme.heroTitle }}
             >
               {item.tag}
-            </span>
+            </Badge>
           )}
         </div>
 
-        {/* Overlapping rounded detail sheet */}
-        <div
-          className="relative -mt-6 flex-1 rounded-t-3xl px-6 pt-7 pb-28 space-y-6"
-          style={{ backgroundColor: theme.surface }}
-        >
+        {/* Overlapping frosted-glass detail sheet */}
+        <div className="glass-panel relative -mt-6 flex-1 rounded-t-[28px] border-t px-5 pt-7 pb-28 space-y-6">
           <div className="space-y-2">
-            <p
-              className="text-[11px] font-semibold uppercase tracking-[0.16em]"
-              style={{ color: theme.textMuted }}
-            >
-              {workspaceName} · {sectionTitle}
+            <p className="text-[10.5px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+              {venueDisplayName} · {sectionDisplayName}
             </p>
             <div className="flex items-start justify-between gap-4">
-              <h1 className="text-2xl font-bold tracking-tight leading-tight">
-                {item.name}
+              <h1
+                className="font-venue-serif text-[32px] font-semibold leading-[1.08] tracking-[-0.01em]"
+                style={{ color: theme.text }}
+              >
+                {dishDisplayName}
               </h1>
               {item.price && (
-                <span className="shrink-0 text-xl font-bold tabular-nums">
+                <span className="shrink-0 text-[20px] font-bold tabular-nums pt-1 text-foreground">
                   {item.price}
                 </span>
               )}
             </div>
             {item.description && (
-              <p
-                className="text-sm leading-relaxed pt-1"
-                style={{ color: theme.textMuted }}
-              >
+              <p className="text-[14px] leading-relaxed pt-1 text-muted-foreground">
                 {item.description}
               </p>
             )}
           </div>
 
           {item.portions.length > 0 && (
-            <div className="space-y-2.5">
-              <p className="text-xs font-bold uppercase tracking-wider" style={{ color: theme.text }}>
-                Portion Options
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {item.portions.map((portion) => {
-                  const active = selectedPortion === portion;
-                  return (
-                    <button
-                      key={portion}
-                      type="button"
-                      onClick={() => setSelectedPortion(portion)}
-                      className="h-9 px-4 rounded-full border text-xs font-semibold transition-all cursor-pointer"
-                      style={
-                        active
-                          ? {
-                              background: theme.accentBg,
-                              color: theme.accentText,
-                              borderColor: "transparent",
-                            }
-                          : {
-                              backgroundColor: theme.surfaceMuted,
-                              color: theme.text,
-                              borderColor: theme.border,
-                            }
-                      }
-                    >
-                      {portion}
-                    </button>
-                  );
-                })}
+            <>
+              <Separator />
+              <div className="space-y-2.5">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-foreground">
+                  Portion Options
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {item.portions.map((portion) => {
+                    const active = selectedPortion === portion;
+                    return (
+                      <Button
+                        key={portion}
+                        type="button"
+                        variant={active ? "default" : "outline"}
+                        size="sm"
+                        aria-pressed={active}
+                        onClick={() => setSelectedPortion(portion)}
+                        className="rounded-full px-4 text-xs shadow-none"
+                      >
+                        {portion}
+                      </Button>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
+            </>
           )}
 
           {item.extras.length > 0 && (
             <div className="space-y-2.5">
-              <p className="text-xs font-bold uppercase tracking-wider" style={{ color: theme.text }}>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-foreground">
                 Extras
               </p>
               <div className="flex flex-wrap gap-2">
                 {item.extras.map((extra) => {
                   const active = selectedExtras.includes(extra);
                   return (
-                    <button
+                    <Button
                       key={extra}
                       type="button"
+                      variant={active ? "secondary" : "outline"}
+                      size="sm"
+                      aria-pressed={active}
                       onClick={() => toggleExtra(extra)}
-                      className="h-9 px-4 rounded-full border text-xs font-medium transition-all cursor-pointer"
-                      style={
-                        active
-                          ? {
-                              backgroundColor: theme.accentSoft,
-                              color: theme.text,
-                              borderColor: theme.text,
-                            }
-                          : {
-                              backgroundColor: theme.surfaceMuted,
-                              color: theme.textMuted,
-                              borderColor: theme.border,
-                            }
-                      }
+                      className={`rounded-full px-4 text-xs shadow-none ${
+                        active ? "border-foreground/50 text-foreground" : "text-muted-foreground"
+                      }`}
                     >
                       {active ? "✓ " : "+ "}
                       {extra}
-                    </button>
+                    </Button>
                   );
                 })}
               </div>
             </div>
           )}
 
-          <div
-            className="rounded-xl border p-4 text-xs leading-relaxed"
-            style={{
-              backgroundColor: theme.surfaceMuted,
-              borderColor: theme.border,
-              color: theme.textMuted,
-            }}
-          >
-            Love this dish? Save it as one of your favourites in our VIP Club for personalised specials and instant rewards.
-          </div>
+          <Card className="glass-panel rounded-[20px] border py-4 gap-0 shadow-none">
+            <CardContent className="px-4 text-xs leading-relaxed text-muted-foreground">
+              Save this dish to your VIP Club profile for tailored specials and member perks.
+            </CardContent>
+          </Card>
         </div>
 
-        {/* Sticky bottom CTA bar */}
-        <div
-          className="fixed bottom-0 inset-x-0 z-40 border-t backdrop-blur-md"
-          style={{
-            backgroundColor: theme.dockBg,
-            borderColor: theme.border,
-          }}
-        >
-          <div className="mx-auto w-full max-w-lg px-5 py-3.5 flex items-center gap-3">
-            <Link
-              href={backHref}
-              className="h-12 px-4 rounded-xl border text-xs font-semibold inline-flex items-center justify-center shrink-0"
-              style={{
-                borderColor: theme.border,
-                color: theme.text,
-                backgroundColor: theme.surface,
-              }}
+        {/* Sticky frosted-glass bottom CTA bar */}
+        <div className="glass-dock fixed bottom-0 inset-x-0 z-40 border-t">
+          <div className="mx-auto w-full max-w-[440px] px-5 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] flex items-center gap-2.5">
+            <Button
+              asChild
+              variant="outline"
+              className="h-12 px-5 rounded-full text-xs font-semibold shrink-0 shadow-none"
             >
-              Menu
-            </Link>
-            <Link
-              href={claimHref}
-              className="h-12 flex-1 rounded-xl text-sm font-semibold inline-flex items-center justify-center px-4 shadow-md transition-opacity hover:opacity-95"
-              style={{
-                background: theme.accentBg,
-                color: theme.accentText,
-              }}
+              <Link href={backHref}>Menu</Link>
+            </Button>
+            <Button
+              asChild
+              className="h-12 flex-1 rounded-full text-[13.5px] font-semibold"
             >
-              Save &amp; Claim VIP Perk{item.price ? ` · ${item.price}` : ""}
-            </Link>
+              <Link href={claimHref}>
+                Save &amp; Join VIP{item.price ? ` · ${item.price}` : ""}
+              </Link>
+            </Button>
           </div>
         </div>
       </div>

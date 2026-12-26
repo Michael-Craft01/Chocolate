@@ -155,3 +155,39 @@ html.dark {
 .custom-scrollbar::-webkit-scrollbar-thumb:hover {
   background: var(--muted-foreground);
 }
+
+/* --- Editorial Venue Microsite Utilities --- */
+
+.font-venue-serif {
+  font-family: var(--font-venue-serif), Georgia, 'Times New Roman', serif;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.glass-panel {
+  background-color: var(--venue-glass-bg);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  border-color: var(--venue-glass-border);
+}
+
+.glass-dark {
+  background-color: var(--venue-glass-dark-bg);
+  backdrop-filter: blur(20px) saturate(150%);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  border-color: var(--venue-glass-dark-border);
+}
+
+.glass-dock {
+  background-color: var(--venue-dock-bg);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border-color: var(--venue-glass-border);
+}
