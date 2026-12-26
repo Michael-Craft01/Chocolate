@@ -223,9 +223,9 @@ export default function AdminPanelPage() {
     <div className="space-y-8 font-sans">
       <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-5">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-foreground">Admin Controls</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-foreground">Admin Controls</h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Client workspaces, WhatsApp numbers, spacing rules, NFC/QR cards, and dispatch health.
+            Workspaces, WhatsApp pacing &amp; NFC cards.
           </p>
         </div>
 
@@ -251,7 +251,7 @@ export default function AdminPanelPage() {
               type="button"
               onClick={triggerManualTick}
               disabled={runningTick}
-              className={`h-9 px-3 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-medium transition-colors cursor-pointer disabled:opacity-50 ${FOCUS_RING}`}
+              className={`btn-brand h-9 px-3.5 rounded-md text-xs font-semibold cursor-pointer disabled:opacity-50 ${FOCUS_RING}`}
             >
               {runningTick ? "Running Tick..." : "Run Dispatch Tick"}
             </button>
@@ -272,7 +272,7 @@ export default function AdminPanelPage() {
           <div className="pt-1">
             <Link
               href="/login?next=/admin"
-              className="inline-flex h-9 px-4 rounded-md bg-primary text-primary-foreground text-xs font-medium items-center hover:bg-primary/90 transition-colors"
+              className="btn-brand inline-flex h-9 px-4 rounded-md text-xs font-semibold items-center"
             >
               Sign in
             </Link>
@@ -309,7 +309,7 @@ export default function AdminPanelPage() {
           <button
             type="button"
             onClick={loadData}
-            className="h-9 px-4 rounded-md bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 cursor-pointer"
+            className="btn-brand h-9 px-4 rounded-md text-xs font-semibold cursor-pointer"
           >
             Check Again
           </button>
@@ -397,7 +397,7 @@ export default function AdminPanelPage() {
               <button
                 type="button"
                 onClick={() => setCreateWorkspaceOpen(true)}
-                className="inline-flex h-9 px-4 rounded-md bg-primary text-primary-foreground text-xs font-medium items-center hover:bg-primary/90 cursor-pointer"
+                className="btn-brand inline-flex h-9 px-4 rounded-md text-xs font-semibold items-center cursor-pointer"
               >
                 Create First Workspace
               </button>
@@ -468,7 +468,7 @@ export default function AdminPanelPage() {
                         type="button"
                         onClick={() => updateWorkspaceLimits(ws)}
                         disabled={savingWorkspaceId === ws.id}
-                        className={`h-8 px-3 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-medium disabled:opacity-50 cursor-pointer ${FOCUS_RING}`}
+                        className={`btn-brand h-8 px-3 rounded-md text-xs font-semibold disabled:opacity-50 cursor-pointer ${FOCUS_RING}`}
                       >
                         {savingWorkspaceId === ws.id ? "Saving..." : "Save Limits"}
                       </button>
@@ -595,7 +595,7 @@ export default function AdminPanelPage() {
                             title={`Daily cap usage: ${acc.sentToday}/${acc.dailySendCap} (${capPercent}%)`}
                           >
                             <div
-                              className="h-full bg-foreground/70 transition-all duration-300"
+                              className="h-full bg-gradient-to-r from-orange-400 to-orange-600 transition-all duration-300"
                               style={{ width: `${capPercent}%` }}
                             />
                           </div>

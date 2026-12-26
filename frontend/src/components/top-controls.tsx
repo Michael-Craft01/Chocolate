@@ -8,7 +8,7 @@ const TOUR_PATHS = ["/dashboard", "/campaigns", "/leads"];
 
 export function TopControls() {
   const pathname = usePathname();
-  const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [theme, setTheme] = useState<"dark" | "light">("light");
 
   useEffect(() => {
     const activeTheme = document.documentElement.classList.contains("dark") ? "dark" : "light";

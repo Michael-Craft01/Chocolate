@@ -252,7 +252,7 @@ export function TestSendModal({ workspaceId, account, onClose, onSent }: Props) 
             <button
               type="submit"
               disabled={sending || !templateId}
-              className="h-9 px-4 rounded-md bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 disabled:opacity-50 cursor-pointer"
+              className="btn-brand h-9 px-4 rounded-md text-xs font-semibold disabled:opacity-50 cursor-pointer"
             >
               {sending ? "Sending..." : mode === "send_now" ? "Send Test Message" : "Queue Test Message"}
             </button>

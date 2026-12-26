@@ -27,7 +27,7 @@ export function Sidebar() {
   const pathname = usePathname();
   const supabase = useMemo(() => createClient(), []);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [theme, setTheme] = useState<"dark" | "light">("light");
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
 
@@ -134,7 +134,7 @@ export function Sidebar() {
                       className={cn(
                         "flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-md transition-colors",
                         isActive 
-                          ? "bg-primary text-primary-foreground" 
+                          ? "btn-brand font-semibold" 
                           : "text-muted-foreground hover:bg-accent hover:text-foreground"
                       )}
                     >
@@ -180,7 +180,7 @@ export function Sidebar() {
                   className={cn(
                     "flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-md transition-colors",
                     isActive 
-                      ? "bg-primary text-primary-foreground" 
+                      ? "btn-brand font-semibold" 
                       : "text-muted-foreground hover:bg-accent hover:text-foreground"
                   )}
                 >

@@ -142,9 +142,9 @@ export default function CampaignsPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-5">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-foreground">Campaigns</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-foreground">Campaigns</h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Manage search parameters, target locations, and lead discovery cycles.
+            Discovery &amp; VIP outreach.
           </p>
         </div>
         
@@ -159,7 +159,7 @@ export default function CampaignsPage() {
           </button>
           <Link
             href="/campaigns/new"
-            className="h-9 px-3 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-medium flex items-center gap-2 transition-colors cursor-pointer"
+            className="btn-brand h-9 px-3.5 rounded-md text-xs font-semibold flex items-center gap-2 cursor-pointer"
           >
             <Plus className="h-3.5 w-3.5" />
             <span>New Campaign</span>
@@ -212,7 +212,7 @@ export default function CampaignsPage() {
             <div>
               <Link
                 href="/campaigns/new"
-                className="inline-flex h-8 px-3 rounded-md bg-primary text-primary-foreground text-xs font-medium items-center gap-1.5 hover:bg-primary/90 transition-colors"
+                className="btn-brand inline-flex h-8 px-3.5 rounded-md text-xs font-semibold items-center gap-1.5"
               >
                 <Plus className="h-3.5 w-3.5" /> New Campaign
               </Link>
@@ -264,7 +264,7 @@ export default function CampaignsPage() {
                   <button
                     onClick={() => handleRunCycle(c.id)}
                     disabled={triggering === c.id || c.status !== 'ACTIVE'}
-                    className="h-8 px-3 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50 text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+                    className="btn-brand h-8 px-3 rounded-md disabled:opacity-50 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                   >
                     {triggering === c.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Zap className="h-3.5 w-3.5" />}
                     <span>Run Search</span>

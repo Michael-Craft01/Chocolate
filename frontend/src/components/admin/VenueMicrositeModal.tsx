@@ -231,9 +231,9 @@ export function VenueMicrositeModal({ workspace, onClose, onSaved }: Props) {
                 key={t.key}
                 type="button"
                 onClick={() => setTab(t.key)}
-                className={`h-8 px-3 rounded-md text-xs font-medium shrink-0 transition-colors cursor-pointer ${
+                className={`h-8 px-3 rounded-md text-xs font-semibold shrink-0 transition-colors cursor-pointer ${
                   active
-                    ? "bg-primary text-primary-foreground"
+                    ? "btn-brand"
                     : "text-muted-foreground hover:text-foreground hover:bg-accent"
                 }`}
               >
@@ -574,7 +574,7 @@ export function VenueMicrositeModal({ workspace, onClose, onSaved }: Props) {
             <button
               type="submit"
               disabled={saving || loading}
-              className="h-9 px-4 rounded-md bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 disabled:opacity-50 cursor-pointer"
+              className="btn-brand h-9 px-4 rounded-md text-xs font-semibold disabled:opacity-50 cursor-pointer"
             >
               {saving ? "Saving..." : "Save Microsite"}
             </button>

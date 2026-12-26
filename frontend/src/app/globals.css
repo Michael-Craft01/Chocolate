@@ -39,21 +39,21 @@
   --card-foreground: #09090b;
   --popover: #ffffff;
   --popover-foreground: #09090b;
-  --primary: #09090b;
-  --primary-foreground: #fafafa;
-  --secondary: #f4f4f5;
+  --primary: #ea580c;
+  --primary-foreground: #ffffff;
+  --secondary: #fafafa;
   --secondary-foreground: #18181b;
   --muted: #f4f4f5;
   --muted-foreground: #71717a;
-  --accent: #f4f4f5;
+  --accent: #fff7ed;
   --accent-foreground: #09090b;
-  --destructive: #09090b;
-  --destructive-foreground: #fafafa;
+  --destructive: #dc2626;
+  --destructive-foreground: #ffffff;
   --border: #e4e4e7;
   --input: #e4e4e7;
-  --ring: #09090b;
+  --ring: #f97316;
   --radius: 0.5rem;
-  --sidebar-bg: #fafafa;
+  --sidebar-bg: #ffffff;
 }
 
 html.dark {
@@ -63,8 +63,8 @@ html.dark {
   --card-foreground: #fafafa;
   --popover: #111115;
   --popover-foreground: #fafafa;
-  --primary: #fafafa;
-  --primary-foreground: #09090b;
+  --primary: #f97316;
+  --primary-foreground: #ffffff;
   --secondary: #18181c;
   --secondary-foreground: #fafafa;
   --muted: #18181c;
@@ -75,7 +75,7 @@ html.dark {
   --destructive-foreground: #fafafa;
   --border: #232329;
   --input: #27272e;
-  --ring: #d4d4d8;
+  --ring: #fb923c;
   --sidebar-bg: #0b0b0e;
 }
 
@@ -92,11 +92,36 @@ html.dark {
     -moz-osx-font-smoothing: grayscale;
   }
 
-  h1, h2, h3, h4, h5, h6 {
-    font-weight: 600;
-    letter-spacing: -0.025em;
+  h1, h2, h3 {
+    font-weight: 700;
+    letter-spacing: -0.03em;
     color: var(--foreground);
   }
+
+  h4, h5, h6 {
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    color: var(--foreground);
+  }
+}
+
+/* --- Minimalist Action Gradient (Buttons & Active UI Only) --- */
+
+.btn-brand {
+  background-image: linear-gradient(135deg, #fb923c 0%, #f97316 45%, #ea580c 100%);
+  color: #ffffff;
+  border-color: transparent;
+  box-shadow: 0 1px 2px rgba(234, 88, 12, 0.22), 0 6px 16px -6px rgba(234, 88, 12, 0.38);
+  transition: transform 0.15s ease, filter 0.15s ease, box-shadow 0.15s ease;
+}
+
+.btn-brand:hover:not(:disabled) {
+  filter: brightness(1.04);
+  box-shadow: 0 2px 4px rgba(234, 88, 12, 0.28), 0 10px 20px -8px rgba(234, 88, 12, 0.45);
+}
+
+.btn-brand:active:not(:disabled) {
+  transform: translateY(0.5px);
 }
 
 /* --- Minimalist Shadcn Style Utilities --- */

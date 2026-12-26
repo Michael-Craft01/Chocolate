@@ -54,9 +54,9 @@ export default function DashboardPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-5">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-foreground">Dashboard</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-foreground">Dashboard</h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Monitor campaigns, lead discovery metrics, and recent prospect activity.
+            Campaigns &amp; lead activity.
           </p>
         </div>
         
@@ -71,7 +71,7 @@ export default function DashboardPage() {
           </button>
           <Link
             href="/campaigns/new"
-            className="h-9 px-3 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-medium flex items-center gap-2 transition-colors cursor-pointer"
+            className="btn-brand h-9 px-3.5 rounded-md text-xs font-semibold flex items-center gap-2 cursor-pointer"
           >
             New campaign
           </Link>
@@ -126,9 +126,9 @@ export default function DashboardPage() {
         <div className="lg:col-span-8 rounded-lg border border-border bg-card p-6 space-y-4">
           <div className="flex items-center justify-between border-b border-border pb-3">
             <div>
-              <h2 className="text-base font-semibold text-foreground">Recent Leads</h2>
+              <h2 className="text-base font-bold text-foreground">Recent Leads</h2>
               <p className="text-xs text-muted-foreground mt-0.5">
-                Verified business prospects discovered across target locations.
+                Latest verified prospects.
               </p>
             </div>
             <Link 
@@ -173,7 +173,7 @@ export default function DashboardPage() {
                 <div className="pt-2">
                   <Link
                     href="/campaigns"
-                    className="inline-flex h-8 px-3 rounded-md bg-primary text-primary-foreground text-xs font-medium items-center gap-1 hover:bg-primary/90 transition-colors"
+                    className="btn-brand inline-flex h-8 px-3.5 rounded-md text-xs font-semibold items-center gap-1"
                   >
                     Go to Campaigns <ArrowRight className="h-3 w-3" />
                   </Link>
@@ -186,9 +186,9 @@ export default function DashboardPage() {
         {/* Discovery Engine & Activity */}
         <div className="lg:col-span-4 rounded-lg border border-border bg-card p-6 space-y-4">
           <div className="border-b border-border pb-3">
-            <h2 className="text-base font-semibold text-foreground">Discovery Engine</h2>
+            <h2 className="text-base font-bold text-foreground">Discovery Engine</h2>
             <p className="text-xs text-muted-foreground mt-0.5">
-              Automated multi-channel background scraping runs.
+              Automated background discovery.
             </p>
           </div>
 

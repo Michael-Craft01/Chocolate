@@ -342,37 +342,35 @@ export function CampaignForm({ initialData, isEdit, campaignId }: CampaignFormPr
     return (
         <div className="max-w-3xl mx-auto">
             {/* Setup Preview Dashboard Card */}
-            <div className="bg-primary/[0.02] border border-white/10 rounded-[2px] p-8 md:p-10 space-y-8 relative overflow-hidden">
-                <div className="absolute top-0 right-0 w-64 h-64 bg-primary/5 rounded-full blur-3xl -mr-32 -mt-32" />
-                
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 pb-6 border-b border-white/5 relative">
+            <div className="bg-card border border-border rounded-xl p-6 md:p-8 space-y-6 relative shadow-sm">
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-5 pb-5 border-b border-border">
                     <div className="space-y-1">
-                        <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-primary">
-                            <Settings size={12} /> setup console
+                        <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest text-primary">
+                            <Settings size={12} /> Setup Console
                         </div>
-                        <h2 className="text-2xl font-bold text-white tracking-tight">
-                            {isEdit ? "Update Search Settings" : "Configure AI Lead Search"}
+                        <h2 className="text-2xl font-bold text-foreground tracking-tight">
+                            {isEdit ? "Update Campaign" : "Configure Campaign"}
                         </h2>
-                        <p className="text-zinc-500 text-xs font-semibold">
-                            Setup Completion: {progress.count} of {progress.total} Core Parameters
+                        <p className="text-muted-foreground text-xs font-medium tabular-nums">
+                            {progress.count} of {progress.total} core fields complete.
                         </p>
                     </div>
  
                     <button
                         onClick={() => setIsModalOpen(true)}
-                        className="flex items-center justify-center gap-2.5 h-12 px-6 bg-primary hover:bg-primary/90 text-white rounded-sm text-xs font-black uppercase tracking-widest transition-all active:scale-[0.98] shadow-lg shadow-primary/15 cursor-pointer"
+                        className="btn-brand flex items-center justify-center gap-2 h-11 px-5 rounded-md text-xs font-semibold cursor-pointer"
                     >
                         <Play size={12} className="fill-white" />
-                        {progress.count > 0 ? "Resume Setup Assistant" : "Launch Setup Assistant"}
+                        {progress.count > 0 ? "Resume Setup" : "Launch Setup"}
                     </button>
                 </div>
  
                 {/* Outreach Audience & Client Workspace */}
-                <div className="rounded-lg border border-border bg-card p-5 space-y-4 relative">
+                <div className="rounded-lg border border-border bg-secondary/50 p-5 space-y-4">
                     <div className="space-y-0.5">
-                        <span className="text-xs font-semibold text-foreground block">Outreach Audience</span>
+                        <span className="text-xs font-bold text-foreground block">Outreach Audience</span>
                         <p className="text-xs text-muted-foreground">
-                            Choose whether this campaign targets new discovered leads, your NFC/QR VIP Club guests, or both.
+                            Target new leads, VIP Club guests, or both.
                         </p>
                     </div>
 
@@ -387,15 +385,15 @@ export function CampaignForm({ initialData, isEdit, campaignId }: CampaignFormPr
                                     className={cn(
                                         "rounded-lg border p-3 text-left transition-colors cursor-pointer",
                                         selected
-                                            ? "border-primary bg-primary text-primary-foreground"
-                                            : "border-border bg-background text-foreground hover:bg-accent"
+                                            ? "btn-brand"
+                                            : "border-border bg-card text-foreground hover:bg-accent"
                                     )}
                                 >
                                     <span className="text-xs font-semibold block">{option.label}</span>
                                     <span
                                         className={cn(
                                             "text-[11px] block mt-0.5",
-                                            selected ? "text-primary-foreground/80" : "text-muted-foreground"
+                                            selected ? "text-white/90" : "text-muted-foreground"
                                         )}
                                     >
                                         {option.hint}
@@ -435,23 +433,23 @@ export function CampaignForm({ initialData, isEdit, campaignId }: CampaignFormPr
                 </div>
 
                 {/* Configuration Preview Grid */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-8 pt-2 relative">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-8 pt-1">
                     <div className="space-y-4">
                         <div>
-                            <span className="text-[9px] font-bold text-zinc-500 uppercase tracking-widest block mb-1">Product/Service Name</span>
-                            <p className="text-sm font-bold text-white">
-                                {campaign.productName ? campaign.productName : <span className="text-zinc-800 italic">Not defined yet</span>}
+                            <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider block mb-1">Product / Service</span>
+                            <p className="text-sm font-bold text-foreground">
+                                {campaign.productName ? campaign.productName : <span className="text-muted-foreground/60 font-normal italic">Not set</span>}
                             </p>
                         </div>
                         <div>
-                            <span className="text-[9px] font-bold text-zinc-500 uppercase tracking-widest block mb-1">Target Market</span>
-                            <p className="text-xs text-zinc-300 leading-relaxed max-w-sm line-clamp-3">
-                                {campaign.targetMarket ? campaign.targetMarket : <span className="text-zinc-800 italic">Not defined yet</span>}
+                            <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider block mb-1">Target Market</span>
+                            <p className="text-xs text-foreground/80 leading-relaxed max-w-sm line-clamp-3">
+                                {campaign.targetMarket ? campaign.targetMarket : <span className="text-muted-foreground/60 italic">Not set</span>}
                             </p>
                         </div>
                         <div>
-                            <span className="text-[9px] font-bold text-zinc-500 uppercase tracking-widest block mb-1">Target Business Size</span>
-                            <span className="px-2 py-0.5 rounded-[2px] text-[9px] font-black uppercase tracking-widest bg-white/5 border border-white/10 text-zinc-400">
+                            <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider block mb-1">Business Size</span>
+                            <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wider bg-muted border border-border text-muted-foreground">
                                 {campaign.targetBusinessSize}
                             </span>
                         </div>
@@ -459,36 +457,36 @@ export function CampaignForm({ initialData, isEdit, campaignId }: CampaignFormPr
 
                     <div className="space-y-4">
                         <div>
-                            <span className="text-[9px] font-bold text-zinc-500 uppercase tracking-widest block mb-1">Sender Profile</span>
-                            <p className="text-xs text-zinc-300 leading-relaxed font-semibold">
+                            <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider block mb-1">Sender</span>
+                            <p className="text-xs text-foreground/80 leading-relaxed font-semibold">
                                 {campaign.senderName ? (
                                     `${campaign.senderName} (${campaign.senderRole}) at ${campaign.companyName}`
                                 ) : (
-                                    <span className="text-zinc-800 italic">Not defined yet</span>
+                                    <span className="text-muted-foreground/60 font-normal italic">Not set</span>
                                 )}
                             </p>
                         </div>
                         <div>
-                            <span className="text-[9px] font-bold text-zinc-500 uppercase tracking-widest block mb-1">Sourcing Filters</span>
-                            <div className="flex flex-wrap gap-2 text-xs text-zinc-400">
+                            <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider block mb-1">Filters</span>
+                            <div className="flex flex-wrap gap-3 text-xs text-foreground/80">
                                 <div>
-                                    <span className="text-zinc-600 font-bold uppercase tracking-wider block text-[8px]">Locations</span>
+                                    <span className="text-muted-foreground font-semibold uppercase tracking-wider block text-[9px]">Locations</span>
                                     <span>{campaign.locations || "Harare"}</span>
                                 </div>
-                                <div className="border-l border-white/5 pl-3">
-                                    <span className="text-zinc-600 font-bold uppercase tracking-wider block text-[8px]">Industries</span>
+                                <div className="border-l border-border pl-3">
+                                    <span className="text-muted-foreground font-semibold uppercase tracking-wider block text-[9px]">Industries</span>
                                     <span>{campaign.industries || "Business"}</span>
                                 </div>
                             </div>
                         </div>
                         {campaign.assignedSources && campaign.assignedSources.length > 0 && (
                             <div>
-                                <span className="text-[9px] font-bold text-zinc-500 uppercase tracking-widest block mb-1">AI-Assigned Channels</span>
+                                <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider block mb-1">Channels</span>
                                 <div className="flex flex-wrap gap-1.5">
                                     {campaign.assignedSources.map((source: string) => (
                                         <span 
                                             key={source} 
-                                            className="px-2 py-0.5 rounded-[2px] text-[8px] font-black uppercase tracking-widest bg-primary/15 text-primary border border-primary/25"
+                                            className="px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wider bg-accent text-primary border border-primary/20"
                                         >
                                             {source.replace('_', ' ')}
                                         </span>

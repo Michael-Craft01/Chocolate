@@ -322,7 +322,7 @@ export function VipTapCard({ card }: { card: PublicQrPayload }) {
                   href={passReviewUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex h-11 w-full items-center justify-center rounded-md bg-[var(--primary)] text-[var(--primary-foreground)] px-4 text-sm font-medium hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]/40 transition-opacity"
+                  className="btn-brand inline-flex h-11 w-full items-center justify-center rounded-md px-4 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]/40"
                 >
                   Leave a Google Review
                 </a>
@@ -407,7 +407,7 @@ export function VipTapCard({ card }: { card: PublicQrPayload }) {
                 <button
                   type="button"
                   onClick={() => setShowPass(true)}
-                  className="flex-1 h-11 rounded-md bg-[var(--primary)] text-[var(--primary-foreground)] px-4 text-sm font-medium hover:opacity-90 transition-opacity cursor-pointer"
+                  className="btn-brand flex-1 h-11 rounded-md px-4 text-sm font-semibold cursor-pointer"
                 >
                   View My VIP Pass ({result.voucherCode})
                 </button>
@@ -417,7 +417,7 @@ export function VipTapCard({ card }: { card: PublicQrPayload }) {
                 <button
                   type="button"
                   onClick={() => setSheetOpen(true)}
-                  className="w-full h-11 rounded-md bg-[var(--primary)] text-[var(--primary-foreground)] px-4 text-sm font-medium hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]/40 transition-opacity cursor-pointer"
+                  className="btn-brand w-full h-11 rounded-md px-4 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]/40 cursor-pointer"
                 >
                   Claim VIP Perk
                 </button>
@@ -454,9 +454,9 @@ export function VipTapCard({ card }: { card: PublicQrPayload }) {
                       key={`${section.title}-${idx}`}
                       type="button"
                       onClick={() => setActiveMenuIdx(idx)}
-                      className={`shrink-0 h-8 px-3 rounded-full border text-xs font-medium transition-colors cursor-pointer ${
+                      className={`shrink-0 h-8 px-3 rounded-full border text-xs font-semibold transition-colors cursor-pointer ${
                         active
-                          ? "border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)]"
+                          ? "btn-brand"
                           : "border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
                       }`}
                     >
@@ -708,9 +708,9 @@ export function VipTapCard({ card }: { card: PublicQrPayload }) {
                         type="button"
                         onClick={() => setReviewRating(active ? null : value)}
                         aria-pressed={active}
-                        className={`flex-1 h-10 rounded-md border text-sm font-medium tabular-nums transition-colors cursor-pointer ${
+                        className={`flex-1 h-10 rounded-md border text-sm font-semibold tabular-nums transition-colors cursor-pointer ${
                           active
-                            ? "border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)]"
+                            ? "btn-brand"
                             : "border-[var(--input)] bg-[var(--background)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--accent)]"
                         }`}
                       >
@@ -775,7 +775,7 @@ export function VipTapCard({ card }: { card: PublicQrPayload }) {
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full h-11 rounded-md bg-[var(--primary)] text-[var(--primary-foreground)] px-4 text-sm font-medium hover:opacity-90 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]/40 transition-opacity cursor-pointer"
+                className="btn-brand w-full h-11 rounded-md px-4 text-sm font-semibold disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]/40 cursor-pointer"
               >
                 {submitting ? "Generating VIP Pass..." : "Get My VIP Pass"}
               </button>

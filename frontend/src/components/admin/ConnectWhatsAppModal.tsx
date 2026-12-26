@@ -290,7 +290,7 @@ export function ConnectWhatsAppModal({ workspace, onClose, onConnected }: Props)
             <button
               type="submit"
               disabled={submitting}
-              className="h-9 px-4 rounded-md bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 disabled:opacity-50 cursor-pointer"
+              className="btn-brand h-9 px-4 rounded-md text-xs font-semibold disabled:opacity-50 cursor-pointer"
             >
               {submitting ? "Connecting..." : "Connect Number"}
             </button>
