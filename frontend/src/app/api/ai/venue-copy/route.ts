@@ -21,11 +21,43 @@ function cleanPlainText(raw: string): string {
     .replace(/<thought>[\s\S]*?<\/thought>/gi, '')
     .replace(/<thinking>[\s\S]*?<\/thinking>/gi, '')
     .replace(/<\|channel>thought[\s\S]*?<channel\|>/gi, '')
+    .replace(/<thought>[\s\S]*$/gi, '')
+    .replace(/<thinking>[\s\S]*$/gi, '')
+    .replace(/<\|channel>thought[\s\S]*$/gi, '')
     .replace(/<[^>]+>/g, '')
     .replace(/^["'`]+|["'`]+$/g, '')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 300);
+}
+
+interface AiErrorInfo {
+  status?: number;
+  name: string;
+  message: string;
+  isAuthError: boolean;
+  isTimeout: boolean;
+  isRateLimit: boolean;
+}
+
+function classifyAiError(err: unknown): AiErrorInfo {
+  const obj = typeof err === 'object' && err !== null ? (err as Record<string, unknown>) : {};
+  const status = typeof obj.status === 'number' ? obj.status : undefined;
+  const name = typeof obj.name === 'string' ? obj.name : err instanceof Error ? err.name : 'Error';
+  const rawMessage =
+    typeof obj.message === 'string' ? obj.message : err instanceof Error ? err.message : String(err);
+  const message = rawMessage.slice(0, 300);
+  const isAuthError =
+    status === 401 ||
+    status === 403 ||
+    (status === 400 && /api[\s_-]*key|invalid_argument.*key/i.test(message));
+  const isTimeout =
+    name === 'AbortError' ||
+    name === 'APIConnectionTimeoutError' ||
+    /timed?\s*out|abort/i.test(message);
+  const isRateLimit = status === 429 || obj.code === 'rate_limit_exceeded';
+
+  return { status, name, message, isAuthError, isTimeout, isRateLimit };
 }
 
 function buildInstruction(input: {
@@ -58,10 +90,13 @@ export async function POST(req: NextRequest) {
   const auth = await requireAuth(req);
   if (auth.error) return auth.error;
 
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  const apiKey =
+    process.env.GEMINI_API_KEY?.trim() ||
+    process.env.GOOGLE_AI_API_KEY?.trim() ||
+    process.env.GOOGLE_API_KEY?.trim();
   if (!apiKey) {
     return NextResponse.json(
-      { error: 'AI writing helper is not configured (GEMINI_API_KEY missing).' },
+      { error: 'AI writing helper is not configured (GEMINI_API_KEY missing in Vercel).' },
       { status: 503 }
     );
   }
@@ -97,41 +132,113 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  try {
-    const client = new OpenAI({
-      apiKey,
-      baseURL: 'https://generativelanguage.googleapis.com/v1beta/openai/',
-      timeout: 25_000,
-    });
+  const configuredModel = process.env.GEMINI_MODEL?.trim();
+  const models = Array.from(
+    new Set(
+      [configuredModel, 'gemma-4-26b-a4b-it', 'gemini-2.5-flash', 'gemini-2.0-flash'].filter(
+        (m): m is string => Boolean(m)
+      )
+    )
+  );
 
-    const response = await client.chat.completions.create({
-      model: 'gemma-4-26b-a4b-it',
-      messages: [
-        {
-          role: 'system',
-          content:
-            'You are a concise hospitality copywriter. Output ONLY the final copy in plain text. No quotes, no markdown, no bullets, no reasoning.',
-        },
-        {
-          role: 'user',
-          content: buildInstruction({ kind, venueName, title, sectionTitle, dateLabel, draft }),
-        },
-      ],
-      temperature: 0.6,
-      max_tokens: 800,
-    });
+  const client = new OpenAI({
+    apiKey,
+    baseURL: 'https://generativelanguage.googleapis.com/v1beta/openai/',
+    maxRetries: 0,
+  });
 
-    const text = cleanPlainText(response.choices[0]?.message?.content ?? '');
-    if (!text) {
-      return NextResponse.json({ error: 'AI returned empty copy. Try again.' }, { status: 502 });
+  const instruction = buildInstruction({ kind, venueName, title, sectionTitle, dateLabel, draft });
+  const deadline = Date.now() + 26_000;
+  let lastError: AiErrorInfo | null = null;
+  let hadEmptyResponse = false;
+
+  for (const model of models) {
+    const remainingMs = deadline - Date.now();
+    if (remainingMs < 1_500) {
+      if (!lastError) {
+        lastError = {
+          name: 'AbortError',
+          message: 'Request deadline reached before completing.',
+          isAuthError: false,
+          isTimeout: true,
+          isRateLimit: false,
+        };
+      }
+      break;
     }
 
-    return NextResponse.json({ text });
-  } catch (err) {
-    console.error('venue-copy AI error:', err instanceof Error ? err.message : err);
+    try {
+      const response = await client.chat.completions.create(
+        {
+          model,
+          messages: [
+            {
+              role: 'system',
+              content:
+                'You are a concise hospitality copywriter. Output ONLY the final copy in plain text. No quotes, no markdown, no bullets, no reasoning.',
+            },
+            {
+              role: 'user',
+              content: instruction,
+            },
+          ],
+          temperature: 0.6,
+          max_tokens: 2000,
+        },
+        { timeout: Math.min(12_000, remainingMs) }
+      );
+
+      const text = cleanPlainText(response.choices[0]?.message?.content ?? '');
+      if (text) {
+        return NextResponse.json({ text, model });
+      }
+
+      hadEmptyResponse = true;
+      console.warn(`venue-copy AI empty response (model=${model})`);
+    } catch (err) {
+      const info = classifyAiError(err);
+      lastError = info;
+      console.error(
+        `venue-copy AI error (model=${model}, status=${info.status ?? 'unknown'}, name=${info.name}):`,
+        info.message
+      );
+
+      if (info.isAuthError) {
+        return NextResponse.json(
+          { error: 'Gemini API key is invalid or unauthorized. Check GEMINI_API_KEY in Vercel.' },
+          { status: 502 }
+        );
+      }
+    }
+  }
+
+  if (lastError?.isRateLimit) {
     return NextResponse.json(
-      { error: 'Could not generate copy right now. Try again.' },
+      { error: 'AI rate limit or quota reached. Wait a moment and try again.' },
       { status: 502 }
     );
   }
+  if (lastError?.isTimeout) {
+    return NextResponse.json(
+      { error: 'AI request timed out. Try again.' },
+      { status: 502 }
+    );
+  }
+  if (hadEmptyResponse && !lastError) {
+    return NextResponse.json(
+      { error: 'AI returned empty copy. Try again.' },
+      { status: 502 }
+    );
+  }
+
+  return NextResponse.json(
+    {
+      error: lastError?.status
+        ? `AI write failed (status ${lastError.status}). Check Vercel function logs.`
+        : hadEmptyResponse
+          ? 'AI returned empty copy. Try again.'
+          : 'AI write failed. Check Vercel function logs.',
+    },
+    { status: 502 }
+  );
 }
