@@ -83,7 +83,7 @@ export async function generateMetadata({
   if (!loaded) {
     return {
       title: "Offer Unavailable",
-      description: "This VIP card is inactive or expired.",
+      description: "This member card is inactive or expired.",
       robots: { index: false, follow: false },
     };
   }
@@ -93,7 +93,7 @@ export async function generateMetadata({
   const description =
     payload.microsite.tagline ||
     payload.perkDescription ||
-    `Explore ${payload.workspaceName}'s menu, events, reviews, and VIP Club.`;
+    `Explore ${payload.workspaceName}'s menu, events, reviews, and Member Club.`;
 
   return {
     title,
@@ -124,11 +124,11 @@ export default async function QrVipOptInPage({
 
   if (!loaded) {
     return (
-      <main className="min-h-screen flex items-center justify-center bg-[var(--background)] text-[var(--foreground)] px-4 py-8">
-        <div className="w-full max-w-md border border-[var(--border)] rounded-2xl bg-[var(--card)] shadow-sm p-7 text-center space-y-2">
-          <h1 className="text-lg font-semibold tracking-tight">Offer Unavailable</h1>
-          <p className="text-sm text-[var(--muted-foreground)]">
-            This VIP card is inactive or expired. Please ask staff for the latest card.
+      <main className="app-canvas min-h-screen flex items-center justify-center text-foreground px-4 py-8 font-sans">
+        <div className="surface-card w-full max-w-md rounded-2xl p-7 text-center space-y-2">
+          <h1 className="text-lg font-bold tracking-[-0.02em]">Offer Unavailable</h1>
+          <p className="text-sm text-muted-foreground">
+            This member card is inactive or expired. Please ask staff for the latest card.
           </p>
         </div>
       </main>

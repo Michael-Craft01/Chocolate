@@ -90,15 +90,15 @@ export default async function DishDetailPage({
 
   if (!ctx) {
     return (
-      <main className="min-h-screen flex items-center justify-center bg-background text-foreground px-4 py-8">
-        <div className="w-full max-w-md border border-border rounded-2xl bg-card p-7 text-center space-y-4">
-          <h1 className="text-lg font-bold tracking-tight">Dish Not Found</h1>
+      <main className="app-canvas min-h-screen flex items-center justify-center text-foreground px-4 py-8 font-sans">
+        <div className="surface-card w-full max-w-md rounded-2xl p-7 text-center space-y-4">
+          <h1 className="text-lg font-bold tracking-[-0.02em]">Dish Not Found</h1>
           <p className="text-sm text-muted-foreground">
             This menu item may have been updated or removed.
           </p>
           <Link
             href={`/c/${encodeURIComponent(code)}`}
-            className="btn-brand inline-flex h-10 px-5 rounded-md text-xs font-semibold items-center justify-center"
+            className="inline-flex h-10 px-5 rounded-full bg-foreground text-background hover:bg-foreground/90 text-xs font-semibold items-center justify-center transition-colors"
           >
             Back to Menu
           </Link>

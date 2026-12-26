@@ -5,7 +5,6 @@ import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import type { VenueMenuItem, VenueThemePreset } from "@/lib/server/microsite";
 import { formatEditorialTitle, getVenueTheme } from "./venueThemes";
@@ -61,8 +60,10 @@ export function DishDetailView({
     color: theme.text,
     ["--background" as string]: theme.surface,
     ["--foreground" as string]: theme.text,
-    ["--card" as string]: theme.glassBg,
+    ["--card" as string]: theme.surface,
     ["--card-foreground" as string]: theme.text,
+    ["--popover" as string]: theme.surface,
+    ["--popover-foreground" as string]: theme.text,
     ["--primary" as string]: theme.accentBg,
     ["--primary-foreground" as string]: theme.accentText,
     ["--secondary" as string]: theme.surfaceMuted,
@@ -82,15 +83,19 @@ export function DishDetailView({
   } as React.CSSProperties;
 
   return (
-    <main className="min-h-screen" style={rootVars}>
+    <main className="min-h-screen font-sans antialiased" style={rootVars}>
       <div
-        className="mx-auto min-h-screen w-full max-w-[440px] flex flex-col sm:shadow-[0_24px_80px_-24px_rgba(0,0,0,0.16)]"
+        className="mx-auto min-h-screen w-full max-w-[460px] flex flex-col"
         style={{ background: theme.pageBackdrop }}
       >
-        {/* Full-bleed dish hero */}
+        {/* Dish Hero */}
         <div
-          className="relative h-[340px] w-full overflow-hidden shrink-0"
-          style={{ backgroundImage: theme.heroGradient }}
+          className="relative h-[300px] sm:h-[320px] w-full overflow-hidden shrink-0"
+          style={
+            imageUrl
+              ? { backgroundImage: theme.heroGradient }
+              : { backgroundColor: theme.cardDarkBg, color: theme.cardDarkText }
+          }
         >
           {imageUrl ? (
             <img
@@ -99,32 +104,42 @@ export function DishDetailView({
               className="h-full w-full object-cover"
             />
           ) : (
-            <div className="flex h-full w-full flex-col items-center justify-center px-6 text-center">
-              <p className="text-[10.5px] font-medium uppercase tracking-[0.22em] text-white/75">
+            <div className="flex h-full w-full flex-col items-center justify-center px-6 text-center gap-2">
+              <p
+                className="text-[11px] font-semibold uppercase tracking-[0.14em]"
+                style={{ color: theme.cardDarkMuted }}
+              >
                 {venueDisplayName}
               </p>
               <p
-                className="mt-2 font-venue-serif text-[34px] font-semibold leading-tight"
-                style={{ color: theme.heroTitle }}
+                className="text-[28px] font-bold tracking-[-0.03em] leading-tight"
+                style={{ color: theme.cardDarkText }}
               >
                 {dishDisplayName}
               </p>
             </div>
           )}
 
-          <div
-            className="pointer-events-none absolute inset-0"
-            style={{
-              background:
-                "linear-gradient(180deg, rgba(10,9,8,0.40) 0%, transparent 42%, rgba(10,9,8,0.48) 100%)",
-            }}
-          />
+          {imageUrl && (
+            <div
+              className="pointer-events-none absolute inset-0"
+              style={{
+                background:
+                  "linear-gradient(180deg, rgba(14,14,16,0.34) 0%, transparent 44%, rgba(14,14,16,0.42) 100%)",
+              }}
+            />
+          )}
 
           <Button
             asChild
             size="icon"
             variant="outline"
-            className="glass-panel absolute top-4 left-4 h-10 w-10 rounded-full border shadow-sm"
+            className="absolute top-4 left-4 h-10 w-10 rounded-full border shadow-sm backdrop-blur-md"
+            style={{
+              backgroundColor: theme.glassBg,
+              borderColor: theme.border,
+              color: theme.text,
+            }}
           >
             <Link href={backHref} aria-label="Back to menu">
               <ChevronLeft className="h-5 w-5" strokeWidth={1.75} />
@@ -133,30 +148,32 @@ export function DishDetailView({
 
           {item.tag && (
             <Badge
-              variant="outline"
-              className="glass-dark absolute top-4 right-4 rounded-full px-3 py-1 text-[10.5px] font-medium tracking-wide"
-              style={{ color: theme.heroTitle }}
+              variant="secondary"
+              className="absolute top-4 right-4 rounded-full border border-black/5 bg-white/90 px-3 py-1 text-[10.5px] font-medium text-[#141416] backdrop-blur-md"
             >
               {item.tag}
             </Badge>
           )}
         </div>
 
-        {/* Overlapping frosted-glass detail sheet */}
-        <div className="glass-panel relative -mt-6 flex-1 rounded-t-[28px] border-t px-5 pt-7 pb-28 space-y-6">
-          <div className="space-y-2">
-            <p className="text-[10.5px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+        {/* Overlapping White Detail Sheet */}
+        <div
+          className="relative -mt-6 flex-1 rounded-t-[28px] border-t px-5 pt-6 pb-28 space-y-5"
+          style={{
+            backgroundColor: theme.surface,
+            borderColor: theme.border,
+          }}
+        >
+          <div className="space-y-1.5">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
               {venueDisplayName} · {sectionDisplayName}
             </p>
             <div className="flex items-start justify-between gap-4">
-              <h1
-                className="font-venue-serif text-[32px] font-semibold leading-[1.08] tracking-[-0.01em]"
-                style={{ color: theme.text }}
-              >
+              <h1 className="text-[26px] font-bold tracking-[-0.03em] leading-[1.1] text-foreground">
                 {dishDisplayName}
               </h1>
               {item.price && (
-                <span className="shrink-0 text-[20px] font-bold tabular-nums pt-1 text-foreground">
+                <span className="shrink-0 text-[19px] font-bold tabular-nums pt-0.5 text-foreground">
                   {item.price}
                 </span>
               )}
@@ -172,7 +189,7 @@ export function DishDetailView({
             <>
               <Separator />
               <div className="space-y-2.5">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-foreground">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-foreground">
                   Portion Options
                 </p>
                 <div className="flex flex-wrap gap-2">
@@ -199,7 +216,7 @@ export function DishDetailView({
 
           {item.extras.length > 0 && (
             <div className="space-y-2.5">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-foreground">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-foreground">
                 Extras
               </p>
               <div className="flex flex-wrap gap-2">
@@ -209,13 +226,11 @@ export function DishDetailView({
                     <Button
                       key={extra}
                       type="button"
-                      variant={active ? "secondary" : "outline"}
+                      variant={active ? "default" : "outline"}
                       size="sm"
                       aria-pressed={active}
                       onClick={() => toggleExtra(extra)}
-                      className={`rounded-full px-4 text-xs shadow-none ${
-                        active ? "border-foreground/50 text-foreground" : "text-muted-foreground"
-                      }`}
+                      className="rounded-full px-4 text-xs shadow-none"
                     >
                       {active ? "✓ " : "+ "}
                       {extra}
@@ -226,29 +241,33 @@ export function DishDetailView({
             </div>
           )}
 
-          <Card className="glass-panel rounded-[20px] border py-4 gap-0 shadow-none">
-            <CardContent className="px-4 text-xs leading-relaxed text-muted-foreground">
-              Save this dish to your VIP Club profile for tailored specials and member perks.
-            </CardContent>
-          </Card>
+          <div
+            className="rounded-2xl border p-4 text-xs leading-relaxed text-muted-foreground"
+            style={{
+              backgroundColor: theme.surfaceMuted,
+              borderColor: theme.border,
+            }}
+          >
+            Save this dish to your Member profile for tailored specials and member perks.
+          </div>
         </div>
 
-        {/* Sticky frosted-glass bottom CTA bar */}
+        {/* Sticky Frosted-White Bottom CTA Bar */}
         <div className="glass-dock fixed bottom-0 inset-x-0 z-40 border-t">
-          <div className="mx-auto w-full max-w-[440px] px-5 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] flex items-center gap-2.5">
+          <div className="mx-auto w-full max-w-[460px] px-5 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] flex items-center gap-2.5">
             <Button
               asChild
               variant="outline"
-              className="h-12 px-5 rounded-full text-xs font-semibold shrink-0 shadow-none"
+              className="h-11 px-5 rounded-full text-xs font-semibold shrink-0 bg-card shadow-none"
             >
               <Link href={backHref}>Menu</Link>
             </Button>
             <Button
               asChild
-              className="h-12 flex-1 rounded-full text-[13.5px] font-semibold"
+              className="h-11 flex-1 rounded-full text-[13.5px] font-semibold shadow-none"
             >
               <Link href={claimHref}>
-                Save &amp; Join VIP{item.price ? ` · ${item.price}` : ""}
+                Join as Member{item.price ? ` · ${item.price}` : ""}
               </Link>
             </Button>
           </div>

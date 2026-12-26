@@ -115,26 +115,9 @@ function getInitials(name: string): string {
     .trim()
     .split(/\s+/)
     .filter(Boolean);
-  if (parts.length === 0) return "V";
+  if (parts.length === 0) return "M";
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
-}
-
-function renderSplitEditorialTitle(title: string) {
-  const formatted = formatEditorialTitle(title);
-  if (!formatted) return null;
-  const spaceIdx = formatted.indexOf(" ");
-  if (spaceIdx === -1) {
-    return <span className="block">{formatted}</span>;
-  }
-  const firstWord = formatted.slice(0, spaceIdx);
-  const rest = formatted.slice(spaceIdx + 1);
-  return (
-    <>
-      <span className="block">{firstWord}</span>
-      <span className="block italic font-medium">{rest}</span>
-    </>
-  );
 }
 
 export function VipTapCard({
@@ -144,12 +127,17 @@ export function VipTapCard({
   card: PublicQrPayload;
   initialFavoriteDish?: string;
 }) {
-  const storageKey = `vip_pass:${card.code}`;
+  const storageKey = `member_pass:${card.code}`;
+  const legacyStorageKey = `vip_pass:${card.code}`;
   const theme = getVenueTheme(card.microsite.themePreset);
   const venueDisplayName = formatEditorialTitle(card.workspaceName);
   const taglineDisplay = card.microsite.tagline
     ? formatEditorialTitle(card.microsite.tagline)
     : null;
+  const cardLabelDisplay =
+    card.label.trim().toLowerCase() === "main card"
+      ? "Signature Venue"
+      : formatEditorialTitle(card.label);
 
   const [activeTab, setActiveTab] = useState<AppTab>("menu");
   const [selectedCategory, setSelectedCategory] = useState<string>("ALL");
@@ -202,10 +190,6 @@ export function VipTapCard({
   const slides = useMemo<SlideItem[]>(() => {
     const list: SlideItem[] = [];
     const seenImgs = new Set<string>();
-    const heroEyebrow =
-      card.label.trim().toLowerCase() === "main card"
-        ? "Signature Venue"
-        : formatEditorialTitle(card.label);
 
     for (const rawUrl of card.microsite.heroImages) {
       const safe = safeImageSrc(rawUrl);
@@ -213,8 +197,8 @@ export function VipTapCard({
         seenImgs.add(safe);
         list.push({
           imageUrl: safe,
-          eyebrow: heroEyebrow,
-          title: card.workspaceName,
+          eyebrow: cardLabelDisplay,
+          title: venueDisplayName,
           subtitle: taglineDisplay || card.perkTitle,
         });
       }
@@ -235,7 +219,7 @@ export function VipTapCard({
       list.push({
         imageUrl: safe,
         eyebrow: formatEditorialTitle(entry.item.tag || entry.sectionTitle),
-        title: entry.item.name,
+        title: formatEditorialTitle(entry.item.name),
         subtitle: entry.item.description || entry.item.price,
         href: `/c/${encodeURIComponent(card.code)}/menu/${encodeURIComponent(entry.item.slug)}`,
       });
@@ -244,8 +228,8 @@ export function VipTapCard({
     if (list.length === 0) {
       list.push({
         imageUrl: null,
-        eyebrow: heroEyebrow,
-        title: card.workspaceName,
+        eyebrow: cardLabelDisplay,
+        title: venueDisplayName,
         subtitle: taglineDisplay || card.perkTitle,
       });
     }
@@ -253,12 +237,12 @@ export function VipTapCard({
     return list;
   }, [
     card.code,
-    card.label,
     card.microsite.heroImages,
     card.perkTitle,
-    card.workspaceName,
+    cardLabelDisplay,
     flatDishes,
     taglineDisplay,
+    venueDisplayName,
   ]);
 
   useEffect(() => {
@@ -289,7 +273,9 @@ export function VipTapCard({
 
   useEffect(() => {
     try {
-      const saved = window.sessionStorage.getItem(storageKey);
+      const saved =
+        window.sessionStorage.getItem(storageKey) ??
+        window.sessionStorage.getItem(legacyStorageKey);
       if (!saved) return;
       const parsed = JSON.parse(saved) as Partial<OptInResult>;
       if (parsed && typeof parsed.voucherCode === "string" && typeof parsed.firstName === "string") {
@@ -307,7 +293,14 @@ export function VipTapCard({
     } catch {
       // sessionStorage may be unavailable in private browsing modes.
     }
-  }, [storageKey, card.workspaceName, card.perkTitle, card.termsText, card.googleReviewUrl]);
+  }, [
+    storageKey,
+    legacyStorageKey,
+    card.workspaceName,
+    card.perkTitle,
+    card.termsText,
+    card.googleReviewUrl,
+  ]);
 
   useEffect(() => {
     if (initialFavoriteDish && !result) {
@@ -370,6 +363,7 @@ export function VipTapCard({
 
       try {
         window.sessionStorage.setItem(storageKey, JSON.stringify(sanitized));
+        window.sessionStorage.removeItem(legacyStorageKey);
       } catch {
         // Ignore storage errors.
       }
@@ -394,6 +388,7 @@ export function VipTapCard({
   const handleReset = () => {
     try {
       window.sessionStorage.removeItem(storageKey);
+      window.sessionStorage.removeItem(legacyStorageKey);
     } catch {
       // Ignore storage errors.
     }
@@ -444,15 +439,15 @@ export function VipTapCard({
     { label: "Call", href: safeTelHref(socials.phone), external: false },
   ].filter((link): link is { label: string; href: string; external: boolean } => Boolean(link.href));
 
-  // Scope shadcn/ui & glass CSS variables to the venue theme so html.dark from the dashboard never leaks in.
+  // Scope shadcn/ui CSS variables to the venue theme so html.dark from the dashboard never leaks in.
   const rootVars = {
     background: theme.pageBackdrop,
     color: theme.text,
     ["--background" as string]: theme.surface,
     ["--foreground" as string]: theme.text,
-    ["--card" as string]: theme.glassBg,
+    ["--card" as string]: theme.surface,
     ["--card-foreground" as string]: theme.text,
-    ["--popover" as string]: theme.glassBg,
+    ["--popover" as string]: theme.surface,
     ["--popover-foreground" as string]: theme.text,
     ["--primary" as string]: theme.accentBg,
     ["--primary-foreground" as string]: theme.accentText,
@@ -472,25 +467,52 @@ export function VipTapCard({
     ["--venue-dock-bg" as string]: theme.dockBg,
   } as React.CSSProperties;
 
+  const surfaceCardStyle: React.CSSProperties = {
+    backgroundColor: theme.surface,
+    borderColor: theme.border,
+  };
+
+  const subtleTileStyle: React.CSSProperties = {
+    backgroundColor: theme.surfaceMuted,
+    borderColor: theme.border,
+  };
+
+  const obsidianCardStyle: React.CSSProperties = {
+    backgroundColor: theme.cardDarkBg,
+    borderColor: theme.cardDarkBorder,
+    color: theme.cardDarkText,
+  };
+
+  const handleOpenMember = () => {
+    if (result) {
+      setShowPass(true);
+    } else {
+      setSheetOpen(true);
+    }
+  };
+
   if (result && showPass) {
     const passReviewUrl = safeHttpsHref(result.googleReviewUrl);
 
     return (
       <main
-        className="min-h-screen flex items-center justify-center px-4 py-8"
+        className="min-h-screen flex items-center justify-center px-4 py-8 font-sans antialiased"
         style={rootVars}
       >
-        <Card className="glass-panel w-full max-w-[400px] overflow-hidden rounded-[26px] border py-0 gap-0 shadow-[0_24px_80px_-24px_rgba(0,0,0,0.22)]">
+        <Card
+          className="w-full max-w-[420px] overflow-hidden rounded-[26px] border py-0 gap-0 shadow-[0_20px_60px_-24px_rgba(0,0,0,0.14)]"
+          style={surfaceCardStyle}
+        >
           <CardHeader
-            className="glass-dark border-b p-7 text-center items-center gap-3"
-            style={{ color: theme.cardDarkText }}
+            className="border-b p-6 text-center items-center gap-3"
+            style={obsidianCardStyle}
           >
             <div
-              className="flex h-12 w-12 items-center justify-center rounded-full border font-venue-serif text-lg font-semibold"
+              className="flex h-11 w-11 items-center justify-center rounded-xl border text-sm font-bold tracking-tight"
               style={{
-                borderColor: "rgba(223,192,134,0.45)",
-                color: theme.heroTitle,
-                backgroundColor: "rgba(255,255,255,0.05)",
+                borderColor: "rgba(255,255,255,0.14)",
+                backgroundColor: "rgba(255,255,255,0.08)",
+                color: theme.cardDarkText,
               }}
               aria-hidden="true"
             >
@@ -498,32 +520,35 @@ export function VipTapCard({
             </div>
             <div className="space-y-1">
               <p
-                className="text-[10.5px] font-medium uppercase tracking-[0.22em]"
-                style={{ color: theme.ctaPillBg }}
+                className="text-[11px] font-medium uppercase tracking-[0.14em]"
+                style={{ color: theme.cardDarkMuted }}
               >
                 {formatEditorialTitle(result.workspaceName)}
               </p>
               <CardTitle
-                className="font-venue-serif text-[32px] font-semibold leading-tight"
+                className="text-[26px] font-bold tracking-[-0.03em] leading-tight"
                 style={{ color: theme.cardDarkText }}
               >
-                Welcome, <span className="italic font-medium">{result.firstName}</span>
+                Welcome, {result.firstName}
               </CardTitle>
               <CardDescription
                 className="text-xs leading-relaxed"
                 style={{ color: theme.cardDarkMuted }}
               >
                 {result.alreadyIssued
-                  ? "Your active VIP pass is ready below."
+                  ? "Your active member pass is ready below."
                   : "Present this pass to your server to redeem."}
               </CardDescription>
             </div>
           </CardHeader>
 
-          <CardContent className="p-6 space-y-5">
-            <Card className="glass-panel rounded-[20px] border p-5 py-5 gap-3 text-center items-center shadow-none">
-              <p className="text-[10.5px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
-                VIP Voucher Code
+          <CardContent className="p-6 space-y-4">
+            <div
+              className="rounded-[18px] border p-5 text-center space-y-2.5"
+              style={subtleTileStyle}
+            >
+              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                Member Voucher Code
               </p>
               <p className="text-3xl font-mono font-bold tracking-widest tabular-nums select-all text-foreground">
                 {result.voucherCode}
@@ -534,11 +559,11 @@ export function VipTapCard({
                 variant="outline"
                 size="sm"
                 onClick={handleCopyCode}
-                className="rounded-full px-5"
+                className="rounded-full px-5 bg-card shadow-none"
               >
                 {copiedCode ? "Copied" : "Copy Code"}
               </Button>
-            </Card>
+            </div>
 
             {result.welcomeQueued && (
               <p className="text-xs text-center leading-relaxed text-muted-foreground">
@@ -561,8 +586,8 @@ export function VipTapCard({
                   </p>
                   <Button
                     asChild
-                    className="h-11 w-full rounded-full text-sm font-semibold"
-                    style={{ backgroundColor: theme.ctaPillBg, color: theme.ctaPillText }}
+                    variant="outline"
+                    className="h-10 w-full rounded-full text-xs font-semibold shadow-none"
                   >
                     <a href={passReviewUrl} target="_blank" rel="noopener noreferrer">
                       Leave a Google Review
@@ -600,14 +625,6 @@ export function VipTapCard({
   const isSearching = searchQuery.trim().length > 0;
   const showRail = !isSearching && !showAllMenu;
 
-  const handleOpenVip = () => {
-    if (result) {
-      setShowPass(true);
-    } else {
-      setSheetOpen(true);
-    }
-  };
-
   const renderDishCard = (sectionTitle: string, item: VenueMenuItem, className: string) => {
     const img = safeImageSrc(item.imageUrl);
     return (
@@ -616,8 +633,14 @@ export function VipTapCard({
         href={`/c/${encodeURIComponent(card.code)}/menu/${encodeURIComponent(item.slug)}`}
         className={`group block ${className}`}
       >
-        <Card className="glass-dark h-full overflow-hidden rounded-[20px] border py-0 gap-0 shadow-none transition-transform active:scale-[0.98]">
-          <div className="relative aspect-[4/3] w-full overflow-hidden shrink-0">
+        <Card
+          className="h-full overflow-hidden rounded-[20px] border py-0 gap-0 shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-all hover:border-foreground/25 active:scale-[0.985]"
+          style={surfaceCardStyle}
+        >
+          <div
+            className="relative aspect-[4/3] w-full overflow-hidden shrink-0"
+            style={{ backgroundColor: theme.surfaceMuted }}
+          >
             {img ? (
               <img
                 src={img}
@@ -626,56 +649,33 @@ export function VipTapCard({
                 className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
               />
             ) : (
-              <div
-                className="flex h-full w-full items-center justify-center p-3 text-center"
-                style={{ backgroundImage: theme.heroGradient }}
-              >
-                <span
-                  className="font-venue-serif text-lg font-medium tracking-wide"
-                  style={{ color: theme.heroTitle }}
-                >
+              <div className="flex h-full w-full items-center justify-center p-3 text-center">
+                <span className="text-xs font-medium text-muted-foreground">
                   {formatEditorialTitle(sectionTitle)}
                 </span>
               </div>
             )}
-            <div
-              className="pointer-events-none absolute inset-x-0 bottom-0 h-12"
-              style={{
-                background:
-                  "linear-gradient(180deg, transparent 0%, rgba(18, 18, 18, 0.72) 100%)",
-              }}
-            />
             {item.tag && (
               <Badge
                 variant="secondary"
-                className="absolute top-2.5 left-2.5 border border-white/15 bg-black/55 backdrop-blur-md text-[10px] font-medium tracking-wide"
-                style={{ color: theme.heroTitle }}
+                className="absolute top-2.5 left-2.5 rounded-full border border-black/5 bg-white/90 px-2.5 py-0.5 text-[10px] font-medium text-[#141416] backdrop-blur-md"
               >
                 {item.tag}
               </Badge>
             )}
           </div>
 
-          <CardContent className="px-3.5 pt-2.5 pb-4 flex flex-col gap-1 flex-1">
-            <h3
-              className="text-[15px] font-semibold leading-snug line-clamp-1"
-              style={{ color: theme.cardDarkText }}
-            >
+          <CardContent className="p-3.5 flex flex-col gap-1 flex-1">
+            <h3 className="text-[14px] font-semibold tracking-[-0.015em] leading-snug line-clamp-1 text-foreground">
               {formatEditorialTitle(item.name)}
             </h3>
             {item.description && (
-              <p
-                className="text-[11.5px] leading-snug line-clamp-1 flex-1"
-                style={{ color: theme.cardDarkMuted }}
-              >
+              <p className="text-[11.5px] leading-snug line-clamp-1 flex-1 text-muted-foreground">
                 {item.description}
               </p>
             )}
             {item.price && (
-              <p
-                className="text-[15.5px] font-bold tabular-nums pt-1"
-                style={{ color: theme.cardDarkText }}
-              >
+              <p className="text-[14px] font-bold tabular-nums pt-0.5 text-foreground">
                 {item.price}
               </p>
             )}
@@ -686,139 +686,260 @@ export function VipTapCard({
   };
 
   return (
-    <div className="min-h-screen" style={rootVars}>
-      <div
-        className="mx-auto min-h-screen w-full max-w-[440px] flex flex-col sm:shadow-[0_24px_80px_-24px_rgba(0,0,0,0.16)]"
-        style={{ background: theme.pageBackdrop }}
-      >
-        {/* Minimal Editorial Hero Slideshow */}
-        <header
-          onTouchStart={handleTouchStart}
-          onTouchEnd={handleTouchEnd}
-          className="relative h-[340px] sm:h-[360px] w-full overflow-hidden shrink-0 select-none"
-          style={{ backgroundImage: theme.heroGradient }}
-        >
-          {currentSlide.imageUrl && (
-            <img
-              src={currentSlide.imageUrl}
-              alt={formatEditorialTitle(currentSlide.title)}
-              className="h-full w-full object-cover transition-all duration-700"
-            />
-          )}
-
-          {/* Directional scrim for effortless legibility */}
-          <div
-            className="pointer-events-none absolute inset-0"
-            style={{
-              background:
-                "linear-gradient(90deg, rgba(10,9,8,0.82) 0%, rgba(10,9,8,0.44) 54%, rgba(10,9,8,0.12) 100%)",
-            }}
-          />
-          <div
-            className="pointer-events-none absolute inset-0"
-            style={{
-              background:
-                "linear-gradient(180deg, rgba(10,9,8,0.28) 0%, transparent 32%, transparent 66%, rgba(10,9,8,0.70) 100%)",
-            }}
-          />
-
-          {/* Single minimal frosted-glass venue label */}
-          <div className="absolute top-5 left-5">
-            <Badge
-              variant="outline"
-              className="glass-dark rounded-full px-3.5 py-1.5 text-[11px] font-medium tracking-[0.06em] text-white/95"
+    <div className="min-h-screen font-sans antialiased" style={rootVars}>
+      <div className="mx-auto min-h-screen w-full max-w-[460px] flex flex-col px-4 pt-4 pb-24 gap-4">
+        {/* Top Venue Header Bar */}
+        <header className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-sm font-bold tracking-tight"
+              style={{
+                backgroundColor: theme.cardDarkBg,
+                color: theme.cardDarkText,
+              }}
+              aria-hidden="true"
             >
-              {venueDisplayName}
-            </Badge>
+              {initials}
+            </div>
+            <div className="min-w-0">
+              <p className="text-[17px] font-bold tracking-[-0.025em] leading-tight truncate text-foreground">
+                {venueDisplayName}
+              </p>
+              <p className="text-xs leading-tight truncate text-muted-foreground">
+                {taglineDisplay || cardLabelDisplay}
+              </p>
+            </div>
           </div>
 
-          {/* Left-Aligned Editorial Serif Headline */}
-          <div className="absolute bottom-14 left-5 right-10 space-y-2">
-            <p className="text-[10.5px] font-medium uppercase tracking-[0.22em] text-white/75">
-              {currentSlide.eyebrow}
-            </p>
-            {currentSlide.href ? (
-              <Link href={currentSlide.href} className="block group">
-                <h1
-                  className="font-venue-serif text-[40px] sm:text-[44px] font-semibold leading-[0.98] tracking-[-0.01em] transition-opacity group-hover:opacity-90"
-                  style={{ color: theme.heroTitle }}
+          <Button
+            type="button"
+            size="sm"
+            onClick={handleOpenMember}
+            className="h-9 rounded-full px-4 text-xs font-semibold shrink-0 shadow-none"
+          >
+            {result ? "My Pass" : "Member"}
+          </Button>
+        </header>
+
+        {/* Hero Feature Card */}
+        <section
+          onTouchStart={handleTouchStart}
+          onTouchEnd={handleTouchEnd}
+          aria-label="Featured showcase"
+          className={
+            currentSlide.imageUrl
+              ? "relative h-[240px] sm:h-[260px] w-full overflow-hidden rounded-[24px] border shrink-0 select-none"
+              : "relative w-full overflow-hidden rounded-[24px] border shrink-0 select-none p-6 space-y-2.5"
+          }
+          style={
+            currentSlide.imageUrl
+              ? { borderColor: theme.border, backgroundImage: theme.heroGradient }
+              : obsidianCardStyle
+          }
+        >
+          {currentSlide.imageUrl ? (
+            <>
+              <img
+                src={currentSlide.imageUrl}
+                alt={currentSlide.title}
+                className="h-full w-full object-cover transition-all duration-700"
+              />
+              <div
+                className="pointer-events-none absolute inset-0"
+                style={{
+                  background:
+                    "linear-gradient(180deg, rgba(14,14,16,0.22) 0%, rgba(14,14,16,0.28) 42%, rgba(14,14,16,0.82) 100%)",
+                }}
+              />
+              <div className="absolute top-3.5 left-3.5">
+                <Badge
+                  variant="secondary"
+                  className="rounded-full border border-white/15 bg-black/50 px-3 py-1 text-[10.5px] font-medium text-white backdrop-blur-md"
                 >
-                  {renderSplitEditorialTitle(currentSlide.title)}
-                </h1>
-              </Link>
-            ) : (
+                  {currentSlide.eyebrow}
+                </Badge>
+              </div>
+              <div className="absolute bottom-5 left-4 right-4 space-y-1">
+                {currentSlide.href ? (
+                  <Link href={currentSlide.href} className="block group">
+                    <h1
+                      className="text-[26px] sm:text-[30px] font-bold tracking-[-0.03em] leading-[1.08] transition-opacity group-hover:opacity-90"
+                      style={{ color: "#FFFFFF" }}
+                    >
+                      {currentSlide.title}
+                    </h1>
+                  </Link>
+                ) : (
+                  <h1
+                    className="text-[26px] sm:text-[30px] font-bold tracking-[-0.03em] leading-[1.08]"
+                    style={{ color: "#FFFFFF" }}
+                  >
+                    {currentSlide.title}
+                  </h1>
+                )}
+                {currentSlide.subtitle && (
+                  <p className="text-xs leading-relaxed text-white/75 line-clamp-1">
+                    {currentSlide.subtitle}
+                  </p>
+                )}
+              </div>
+              {slides.length > 1 && (
+                <div className="absolute bottom-2.5 right-4 flex items-center gap-1.5">
+                  {slides.map((_, idx) => {
+                    const active = idx === slideIdx % slides.length;
+                    return (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => setSlideIdx(idx)}
+                        aria-label={`Show slide ${idx + 1}`}
+                        aria-current={active ? "true" : undefined}
+                        className="h-1.5 rounded-full transition-all cursor-pointer"
+                        style={{
+                          width: active ? "16px" : "6px",
+                          backgroundColor: active ? "#FFFFFF" : "rgba(255,255,255,0.40)",
+                        }}
+                      />
+                    );
+                  })}
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              <p
+                className="text-[11px] font-semibold uppercase tracking-[0.14em]"
+                style={{ color: theme.cardDarkMuted }}
+              >
+                {currentSlide.eyebrow}
+              </p>
               <h1
-                className="font-venue-serif text-[40px] sm:text-[44px] font-semibold leading-[0.98] tracking-[-0.01em]"
+                className="text-[26px] font-bold tracking-[-0.03em] leading-[1.1]"
                 style={{ color: theme.heroTitle }}
               >
-                {renderSplitEditorialTitle(currentSlide.title)}
+                {currentSlide.title}
               </h1>
+              {currentSlide.subtitle && (
+                <p
+                  className="text-xs leading-relaxed line-clamp-2"
+                  style={{ color: theme.cardDarkMuted }}
+                >
+                  {currentSlide.subtitle}
+                </p>
+              )}
+            </>
+          )}
+        </section>
+
+        {/* Member Club Card (White Elevated Card + Nested Stone Tile) */}
+        <Card
+          className="rounded-[22px] border p-5 py-5 gap-3.5 shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
+          style={surfaceCardStyle}
+        >
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              {firstSafeHeroImage ? (
+                <img
+                  src={firstSafeHeroImage}
+                  alt={venueDisplayName}
+                  className="h-8 w-8 shrink-0 rounded-full object-cover border"
+                  style={{ borderColor: theme.border }}
+                />
+              ) : (
+                <div
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border text-[11px] font-bold"
+                  style={{
+                    backgroundColor: theme.surfaceMuted,
+                    borderColor: theme.border,
+                    color: theme.text,
+                  }}
+                  aria-hidden="true"
+                >
+                  {initials}
+                </div>
+              )}
+              <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground truncate">
+                {result ? "Member Pass Active" : "Member Club"}
+              </p>
+            </div>
+            {result && (
+              <Badge
+                variant="secondary"
+                className="rounded-full bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 px-2.5 py-0.5 text-[10.5px] font-semibold shrink-0"
+              >
+                Active
+              </Badge>
             )}
-            {currentSlide.subtitle && (
-              <p className="text-[12.5px] leading-relaxed text-white/75 max-w-[240px] line-clamp-2">
-                {currentSlide.subtitle}
+          </div>
+
+          <div
+            className="rounded-xl border p-3.5 space-y-0.5"
+            style={subtleTileStyle}
+          >
+            <p className="text-[15px] font-semibold tracking-[-0.015em] leading-snug text-foreground">
+              {card.perkTitle}
+            </p>
+            {(result || card.perkDescription) && (
+              <p
+                className={`text-xs leading-snug text-muted-foreground ${
+                  result ? "font-mono tabular-nums" : "line-clamp-2"
+                }`}
+              >
+                {result ? `Code: ${result.voucherCode}` : card.perkDescription}
               </p>
             )}
           </div>
 
-          {/* Minimal Slide Indicators */}
-          {slides.length > 1 && (
-            <div className="absolute bottom-10 left-1/2 -translate-x-1/2 flex items-center gap-1.5">
-              {slides.map((_, idx) => {
-                const active = idx === slideIdx % slides.length;
-                return (
-                  <button
-                    key={idx}
-                    type="button"
-                    onClick={() => setSlideIdx(idx)}
-                    aria-label={`Show slide ${idx + 1}`}
-                    aria-current={active ? "true" : undefined}
-                    className="h-1.5 rounded-full transition-all cursor-pointer"
-                    style={{
-                      width: active ? "18px" : "6px",
-                      backgroundColor: active ? theme.heroTitle : "rgba(255,255,255,0.38)",
-                    }}
-                  />
-                );
-              })}
-            </div>
-          )}
-        </header>
+          <Button
+            type="button"
+            onClick={handleOpenMember}
+            className="h-10 w-full rounded-full text-xs font-semibold shadow-none"
+          >
+            {result ? "View Member Pass" : "Become a Member"}
+          </Button>
+        </Card>
 
-        {/* Overlapping Frosted-Glass Main Surface */}
-        <main className="glass-panel relative -mt-6 flex-1 rounded-t-[28px] border-t px-5 pt-6 pb-24 space-y-5">
+        {/* Main Content */}
+        <main className="flex-1 space-y-4 pt-1">
           {/* MENU TAB */}
           {activeTab === "menu" && (
-            <div className="space-y-5">
+            <div className="space-y-4">
               {flatDishes.length > 0 && (
                 <div className="relative">
+                  <Search
+                    className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                    strokeWidth={1.75}
+                  />
                   <Input
                     type="search"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Search dishes, drinks..."
                     aria-label="Search menu dishes"
-                    className="h-11 rounded-full pl-4 pr-10 shadow-none"
+                    className="h-10 rounded-full pl-9 pr-4 text-[13px] shadow-none"
                     style={{
                       backgroundColor: theme.inputBg,
-                      borderColor: theme.glassBorder,
+                      borderColor: theme.border,
                     }}
-                  />
-                  <Search
-                    className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-                    strokeWidth={1.75}
                   />
                 </div>
               )}
 
               <div className="flex flex-col gap-3">
                 <div className="flex items-center justify-between gap-3">
-                  <h2
-                    className="text-[24px] font-bold tracking-[-0.03em]"
-                    style={{ color: theme.text }}
-                  >
-                    Menu
-                  </h2>
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-[20px] font-bold tracking-[-0.025em] text-foreground">
+                      Menu
+                    </h2>
+                    {flatDishes.length > 0 && (
+                      <Badge
+                        variant="secondary"
+                        className="rounded-full px-2.5 tabular-nums text-[11px]"
+                      >
+                        {visibleDishes.length}
+                      </Badge>
+                    )}
+                  </div>
 
                   {flatDishes.length > 4 && !isSearching && (
                     <Button
@@ -826,7 +947,7 @@ export function VipTapCard({
                       variant="ghost"
                       size="sm"
                       onClick={() => setShowAllMenu((prev) => !prev)}
-                      className="rounded-full text-xs text-muted-foreground hover:text-foreground"
+                      className="h-8 rounded-full px-3 text-xs text-muted-foreground hover:text-foreground"
                     >
                       {showAllMenu ? "Show rail" : `View all (${flatDishes.length})`}
                     </Button>
@@ -835,14 +956,10 @@ export function VipTapCard({
 
                 {menuSections.length > 0 && (
                   <Tabs value={selectedCategory} onValueChange={setSelectedCategory}>
-                    <TabsList
-                      variant="line"
-                      className="w-full justify-start overflow-x-auto no-scrollbar p-0 h-auto gap-4 border-b rounded-none pb-2"
-                      style={{ borderColor: theme.glassBorder }}
-                    >
+                    <TabsList className="w-full justify-start bg-transparent p-0 h-auto gap-1.5 flex-nowrap overflow-x-auto no-scrollbar">
                       <TabsTrigger
                         value="ALL"
-                        className="flex-none px-0 py-1 text-[13px] font-medium data-[state=active]:text-foreground text-muted-foreground"
+                        className="flex-none rounded-full px-3.5 py-1.5 text-xs font-medium border border-border bg-card text-muted-foreground data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:border-transparent shadow-none"
                       >
                         All
                       </TabsTrigger>
@@ -850,7 +967,7 @@ export function VipTapCard({
                         <TabsTrigger
                           key={section.title}
                           value={section.title}
-                          className="flex-none px-0 py-1 text-[13px] font-medium data-[state=active]:text-foreground text-muted-foreground"
+                          className="flex-none rounded-full px-3.5 py-1.5 text-xs font-medium border border-border bg-card text-muted-foreground data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:border-transparent shadow-none"
                         >
                           {formatEditorialTitle(section.title)}
                         </TabsTrigger>
@@ -861,58 +978,59 @@ export function VipTapCard({
               </div>
 
               {menuSections.length === 0 ? (
-                <Card className="glass-panel rounded-[22px] border py-5 gap-4 shadow-none">
-                  <CardHeader className="px-5 gap-1">
-                    <p className="text-[10.5px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+                <Card
+                  className="rounded-[22px] border p-5 py-5 gap-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
+                  style={surfaceCardStyle}
+                >
+                  <CardHeader className="p-0 gap-1">
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
                       House Details
                     </p>
-                    <CardTitle
-                      className="font-venue-serif text-[26px] font-semibold leading-tight"
-                      style={{ color: theme.text }}
-                    >
+                    <CardTitle className="text-[20px] font-bold tracking-[-0.025em] leading-tight text-foreground">
                       {venueDisplayName}
                     </CardTitle>
                     {taglineDisplay && (
-                      <CardDescription className="text-[13px]">
-                        {taglineDisplay}
-                      </CardDescription>
+                      <CardDescription className="text-[13px]">{taglineDisplay}</CardDescription>
                     )}
                   </CardHeader>
 
                   {(card.microsite.openingHours || card.microsite.address) && (
-                    <>
-                      <Separator />
-                      <CardContent className="px-5 space-y-2.5 text-[13px] text-foreground">
-                        {card.microsite.openingHours && (
-                          <div className="flex items-start gap-2.5">
-                            <Clock
-                              className="h-4 w-4 mt-0.5 shrink-0 text-muted-foreground"
-                              strokeWidth={1.75}
-                            />
-                            <span>{formatEditorialTitle(card.microsite.openingHours)}</span>
-                          </div>
-                        )}
-                        {card.microsite.address && (
-                          <div className="flex items-start gap-2.5">
-                            <MapPin
-                              className="h-4 w-4 mt-0.5 shrink-0 text-muted-foreground"
-                              strokeWidth={1.75}
-                            />
-                            <span>{formatEditorialTitle(card.microsite.address)}</span>
-                          </div>
-                        )}
-                      </CardContent>
-                    </>
+                    <div className="space-y-2.5">
+                      {card.microsite.openingHours && (
+                        <div
+                          className="rounded-xl border p-3.5 flex items-start gap-2.5 text-[13px] text-foreground"
+                          style={subtleTileStyle}
+                        >
+                          <Clock
+                            className="h-4 w-4 mt-0.5 shrink-0 text-muted-foreground"
+                            strokeWidth={1.75}
+                          />
+                          <span>{formatEditorialTitle(card.microsite.openingHours)}</span>
+                        </div>
+                      )}
+                      {card.microsite.address && (
+                        <div
+                          className="rounded-xl border p-3.5 flex items-start gap-2.5 text-[13px] text-foreground"
+                          style={subtleTileStyle}
+                        >
+                          <MapPin
+                            className="h-4 w-4 mt-0.5 shrink-0 text-muted-foreground"
+                            strokeWidth={1.75}
+                          />
+                          <span>{formatEditorialTitle(card.microsite.address)}</span>
+                        </div>
+                      )}
+                    </div>
                   )}
 
                   <Separator />
-                  <CardContent className="px-5 text-xs leading-relaxed text-muted-foreground">
+                  <p className="text-xs leading-relaxed text-muted-foreground">
                     Our seasonal menu is presented at your table.
-                  </CardContent>
+                  </p>
                 </Card>
               ) : visibleDishes.length > 0 ? (
                 showRail ? (
-                  <div className="flex gap-3 overflow-x-auto snap-x snap-mandatory -mx-5 px-5 pb-1 no-scrollbar">
+                  <div className="flex gap-3 overflow-x-auto snap-x snap-mandatory -mx-4 px-4 pb-1 no-scrollbar">
                     {visibleDishes.map(({ sectionTitle, item }) =>
                       renderDishCard(sectionTitle, item, "w-[164px] shrink-0 snap-start")
                     )}
@@ -925,7 +1043,10 @@ export function VipTapCard({
                   </div>
                 )
               ) : (
-                <Card className="glass-panel rounded-[20px] border p-6 text-center items-center gap-3 shadow-none">
+                <Card
+                  className="rounded-[20px] border p-6 text-center items-center gap-3 shadow-none"
+                  style={surfaceCardStyle}
+                >
                   <p className="text-xs text-muted-foreground">No dishes match your search.</p>
                   <Button
                     type="button"
@@ -935,105 +1056,49 @@ export function VipTapCard({
                       setSearchQuery("");
                       setSelectedCategory("ALL");
                     }}
-                    className="rounded-full px-4"
+                    className="rounded-full px-4 shadow-none"
                   >
                     Clear search
                   </Button>
                 </Card>
               )}
-
-              {/* Smoked-Glass VIP Club Banner */}
-              <Card className="glass-dark rounded-[22px] border flex-row items-center gap-3.5 p-4 py-4 shadow-none">
-                {firstSafeHeroImage ? (
-                  <img
-                    src={firstSafeHeroImage}
-                    alt={venueDisplayName}
-                    className="h-12 w-12 shrink-0 rounded-full object-cover border border-white/15"
-                  />
-                ) : (
-                  <div
-                    className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border font-venue-serif text-base font-semibold"
-                    style={{
-                      borderColor: "rgba(223,192,134,0.35)",
-                      color: theme.heroTitle,
-                      backgroundColor: "rgba(255,255,255,0.05)",
-                    }}
-                    aria-hidden="true"
-                  >
-                    {initials}
-                  </div>
-                )}
-
-                <div className="min-w-0 flex-1 space-y-0.5">
-                  <p
-                    className="text-[10px] font-semibold uppercase tracking-[0.18em]"
-                    style={{ color: theme.ctaPillBg }}
-                  >
-                    {result ? "VIP Pass Active" : "VIP Club"}
-                  </p>
-                  <h3
-                    className="text-[14px] font-semibold leading-snug truncate"
-                    style={{ color: theme.cardDarkText }}
-                  >
-                    {card.perkTitle}
-                  </h3>
-                  {(result || card.perkDescription) && (
-                    <p
-                      className="text-[11px] leading-snug line-clamp-1"
-                      style={{ color: theme.cardDarkMuted }}
-                    >
-                      {result ? `Code: ${result.voucherCode}` : card.perkDescription}
-                    </p>
-                  )}
-                </div>
-
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={handleOpenVip}
-                  className="shrink-0 h-9 rounded-full px-4 text-xs font-semibold"
-                  style={{
-                    backgroundColor: theme.ctaPillBg,
-                    color: theme.ctaPillText,
-                  }}
-                >
-                  {result ? "My Pass" : "Join VIP"}
-                </Button>
-              </Card>
             </div>
           )}
 
           {/* EVENTS TAB */}
           {activeTab === "events" && (
             <div className="space-y-4">
-              <h2
-                className="text-[24px] font-bold tracking-[-0.03em]"
-                style={{ color: theme.text }}
-              >
-                Events
-              </h2>
+              <div className="flex items-center gap-2">
+                <h2 className="text-[20px] font-bold tracking-[-0.025em] text-foreground">
+                  Events
+                </h2>
+                <Badge variant="secondary" className="rounded-full px-2.5 tabular-nums text-[11px]">
+                  {events.length}
+                </Badge>
+              </div>
               {events.length > 0 ? (
                 <div className="space-y-3">
                   {events.map((event, idx) => (
                     <Card
                       key={`${event.title}-${idx}`}
-                      className="glass-panel rounded-[20px] border py-5 gap-2 shadow-none"
+                      className="rounded-[20px] border p-5 py-5 gap-2 shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
+                      style={surfaceCardStyle}
                     >
-                      <CardHeader className="px-5 gap-1">
+                      <CardHeader className="p-0 gap-2 items-start">
                         {event.dateLabel && (
-                          <p className="text-[10.5px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+                          <Badge
+                            variant="secondary"
+                            className="rounded-full px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground"
+                          >
                             {event.dateLabel}
-                          </p>
+                          </Badge>
                         )}
-                        <CardTitle
-                          className="font-venue-serif text-[22px] font-semibold leading-tight"
-                          style={{ color: theme.text }}
-                        >
+                        <CardTitle className="text-[17px] font-bold tracking-[-0.02em] leading-snug text-foreground">
                           {event.title}
                         </CardTitle>
                       </CardHeader>
                       {event.description && (
-                        <CardContent className="px-5">
+                        <CardContent className="p-0">
                           <p className="text-[13px] leading-relaxed text-muted-foreground">
                             {event.description}
                           </p>
@@ -1043,12 +1108,15 @@ export function VipTapCard({
                   ))}
                 </div>
               ) : (
-                <Card className="glass-panel rounded-[20px] border p-6 text-center items-center gap-1 shadow-none">
+                <Card
+                  className="rounded-[20px] border p-6 text-center items-center gap-1 shadow-none"
+                  style={surfaceCardStyle}
+                >
                   <p className="text-sm font-medium text-foreground">
                     No upcoming events scheduled
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    Join our VIP Club to hear first about upcoming evenings.
+                    Become a member to hear first about upcoming evenings.
                   </p>
                 </Card>
               )}
@@ -1058,19 +1126,16 @@ export function VipTapCard({
           {/* VENUE INFO TAB */}
           {activeTab === "info" && (
             <div className="space-y-4">
-              <h2
-                className="text-[24px] font-bold tracking-[-0.03em]"
-                style={{ color: theme.text }}
-              >
+              <h2 className="text-[20px] font-bold tracking-[-0.025em] text-foreground">
                 Venue
               </h2>
 
-              <Card className="glass-panel rounded-[22px] border py-5 gap-4 shadow-none">
-                <CardHeader className="px-5 gap-1">
-                  <CardTitle
-                    className="font-venue-serif text-[26px] font-semibold leading-tight"
-                    style={{ color: theme.text }}
-                  >
+              <Card
+                className="rounded-[22px] border p-5 py-5 gap-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
+                style={surfaceCardStyle}
+              >
+                <CardHeader className="p-0 gap-1">
+                  <CardTitle className="text-[20px] font-bold tracking-[-0.025em] leading-tight text-foreground">
                     {venueDisplayName}
                   </CardTitle>
                   {taglineDisplay && (
@@ -1079,43 +1144,49 @@ export function VipTapCard({
                 </CardHeader>
 
                 {(card.microsite.openingHours || card.microsite.address) && (
-                  <>
-                    <Separator />
-                    <CardContent className="px-5 space-y-2.5 text-[13px] text-foreground">
-                      {card.microsite.openingHours && (
-                        <div className="flex items-start gap-2.5">
-                          <Clock
-                            className="h-4 w-4 mt-0.5 shrink-0 text-muted-foreground"
-                            strokeWidth={1.75}
-                          />
-                          <span>{formatEditorialTitle(card.microsite.openingHours)}</span>
-                        </div>
-                      )}
-                      {card.microsite.address && (
-                        <div className="flex items-start gap-2.5">
-                          <MapPin
-                            className="h-4 w-4 mt-0.5 shrink-0 text-muted-foreground"
-                            strokeWidth={1.75}
-                          />
-                          <span>{formatEditorialTitle(card.microsite.address)}</span>
-                        </div>
-                      )}
-                    </CardContent>
-                  </>
+                  <div className="space-y-2.5">
+                    {card.microsite.openingHours && (
+                      <div
+                        className="rounded-xl border p-3.5 flex items-start gap-2.5 text-[13px] text-foreground"
+                        style={subtleTileStyle}
+                      >
+                        <Clock
+                          className="h-4 w-4 mt-0.5 shrink-0 text-muted-foreground"
+                          strokeWidth={1.75}
+                        />
+                        <span>{formatEditorialTitle(card.microsite.openingHours)}</span>
+                      </div>
+                    )}
+                    {card.microsite.address && (
+                      <div
+                        className="rounded-xl border p-3.5 flex items-start gap-2.5 text-[13px] text-foreground"
+                        style={subtleTileStyle}
+                      >
+                        <MapPin
+                          className="h-4 w-4 mt-0.5 shrink-0 text-muted-foreground"
+                          strokeWidth={1.75}
+                        />
+                        <span>{formatEditorialTitle(card.microsite.address)}</span>
+                      </div>
+                    )}
+                  </div>
                 )}
               </Card>
 
               {cardReviewUrl && (
-                <Card className="glass-dark rounded-[22px] border py-5 gap-4 shadow-none">
-                  <CardHeader className="px-5 gap-1">
+                <Card
+                  className="rounded-[22px] border p-5 py-5 gap-3.5 shadow-none"
+                  style={obsidianCardStyle}
+                >
+                  <CardHeader className="p-0 gap-1">
                     <p
-                      className="text-[10px] font-semibold uppercase tracking-[0.18em]"
-                      style={{ color: theme.ctaPillBg }}
+                      className="text-[10.5px] font-semibold uppercase tracking-[0.14em]"
+                      style={{ color: theme.cardDarkMuted }}
                     >
                       Guest Reviews
                     </p>
                     <CardTitle
-                      className="font-venue-serif text-[24px] font-semibold leading-tight"
+                      className="text-[19px] font-bold tracking-[-0.025em] leading-tight"
                       style={{ color: theme.cardDarkText }}
                     >
                       Share your experience
@@ -1127,10 +1198,10 @@ export function VipTapCard({
                       Your honest Google review helps other guests discover {venueDisplayName}.
                     </CardDescription>
                   </CardHeader>
-                  <CardContent className="px-5">
+                  <CardContent className="p-0">
                     <Button
                       asChild
-                      className="h-10 w-full rounded-full text-[13px] font-semibold"
+                      className="h-10 w-full rounded-full text-xs font-semibold shadow-none"
                       style={{ backgroundColor: theme.ctaPillBg, color: theme.ctaPillText }}
                     >
                       <a href={cardReviewUrl} target="_blank" rel="noopener noreferrer">
@@ -1143,7 +1214,7 @@ export function VipTapCard({
 
               {socialLinks.length > 0 && (
                 <div className="space-y-2.5 pt-1">
-                  <p className="text-[10.5px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
                     Connect
                   </p>
                   <div className="flex flex-wrap gap-2">
@@ -1153,7 +1224,7 @@ export function VipTapCard({
                         asChild
                         variant="outline"
                         size="sm"
-                        className="glass-panel h-9 rounded-full px-5 text-xs font-semibold shadow-none"
+                        className="h-9 rounded-full px-4 border text-xs font-semibold bg-card shadow-none"
                       >
                         <a
                           href={link.href}
@@ -1177,95 +1248,88 @@ export function VipTapCard({
             </div>
           )}
         </main>
-
-        {/* Minimal Flat Frosted-Glass Bottom Dock */}
-        <nav
-          aria-label="Venue navigation"
-          className="glass-dock fixed bottom-0 inset-x-0 z-40 border-t"
-        >
-          <div className="mx-auto w-full max-w-[440px] flex items-center justify-between gap-1 px-3 py-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                setActiveTab("menu");
-                window.scrollTo({ top: 0, behavior: "smooth" });
-              }}
-              aria-current={activeTab === "menu" ? "page" : undefined}
-              className={`h-10 flex-1 rounded-full text-xs font-medium ${
-                activeTab === "menu"
-                  ? "bg-accent text-foreground font-semibold"
-                  : "text-muted-foreground"
-              }`}
-            >
-              <UtensilsCrossed className="h-4 w-4" strokeWidth={1.75} />
-              <span>Menu</span>
-            </Button>
-
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => setActiveTab("events")}
-              aria-current={activeTab === "events" ? "page" : undefined}
-              className={`h-10 flex-1 rounded-full text-xs font-medium ${
-                activeTab === "events"
-                  ? "bg-accent text-foreground font-semibold"
-                  : "text-muted-foreground"
-              }`}
-            >
-              <Calendar className="h-4 w-4" strokeWidth={1.75} />
-              <span>Events</span>
-            </Button>
-
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => setActiveTab("info")}
-              aria-current={activeTab === "info" ? "page" : undefined}
-              className={`h-10 flex-1 rounded-full text-xs font-medium ${
-                activeTab === "info"
-                  ? "bg-accent text-foreground font-semibold"
-                  : "text-muted-foreground"
-              }`}
-            >
-              <MapPin className="h-4 w-4" strokeWidth={1.75} />
-              <span>Venue</span>
-            </Button>
-
-            <Button
-              type="button"
-              size="sm"
-              onClick={handleOpenVip}
-              className="h-10 rounded-full px-4 text-xs font-semibold shrink-0"
-              style={{
-                backgroundColor: theme.accentBg,
-                color: theme.accentText,
-              }}
-            >
-              {result ? "Pass" : "VIP"}
-            </Button>
-          </div>
-        </nav>
       </div>
 
-      {/* Official shadcn/ui Slide-Up VIP Sheet */}
+      {/* Bottom Frosted-White Navigation Dock */}
+      <nav
+        aria-label="Venue navigation"
+        className="glass-dock fixed bottom-0 inset-x-0 z-40 border-t"
+      >
+        <div className="mx-auto w-full max-w-[460px] flex items-center gap-1.5 px-3 py-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setActiveTab("menu");
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }}
+            aria-current={activeTab === "menu" ? "page" : undefined}
+            className={`h-10 flex-1 rounded-full text-xs ${
+              activeTab === "menu"
+                ? "bg-muted text-foreground font-semibold"
+                : "text-muted-foreground font-medium"
+            }`}
+          >
+            <UtensilsCrossed className="h-4 w-4" strokeWidth={1.75} />
+            <span>Menu</span>
+          </Button>
+
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => setActiveTab("events")}
+            aria-current={activeTab === "events" ? "page" : undefined}
+            className={`h-10 flex-1 rounded-full text-xs ${
+              activeTab === "events"
+                ? "bg-muted text-foreground font-semibold"
+                : "text-muted-foreground font-medium"
+            }`}
+          >
+            <Calendar className="h-4 w-4" strokeWidth={1.75} />
+            <span>Events</span>
+          </Button>
+
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => setActiveTab("info")}
+            aria-current={activeTab === "info" ? "page" : undefined}
+            className={`h-10 flex-1 rounded-full text-xs ${
+              activeTab === "info"
+                ? "bg-muted text-foreground font-semibold"
+                : "text-muted-foreground font-medium"
+            }`}
+          >
+            <MapPin className="h-4 w-4" strokeWidth={1.75} />
+            <span>Venue</span>
+          </Button>
+
+          <Button
+            type="button"
+            size="sm"
+            onClick={handleOpenMember}
+            className="h-10 rounded-full px-4 text-xs font-semibold shrink-0 shadow-none"
+          >
+            {result ? "Pass" : "Member"}
+          </Button>
+        </div>
+      </nav>
+
+      {/* Official shadcn/ui Slide-Up Member Sheet */}
       <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
         <SheetContent
           side="bottom"
           style={rootVars}
-          className="glass-panel mx-auto w-full max-w-[440px] max-h-[90vh] overflow-y-auto rounded-t-[28px] border-t border-x p-6 gap-5"
+          className="mx-auto w-full max-w-[460px] max-h-[90vh] overflow-y-auto rounded-t-[26px] border-t border-x bg-card p-6 gap-5 font-sans"
         >
           <SheetHeader className="p-0 text-left gap-1">
-            <p className="text-[10.5px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
               {venueDisplayName}
             </p>
-            <SheetTitle
-              className="font-venue-serif text-[28px] font-semibold leading-tight"
-              style={{ color: theme.text }}
-            >
+            <SheetTitle className="text-[22px] font-bold tracking-[-0.025em] leading-tight text-foreground">
               {card.perkTitle}
             </SheetTitle>
             {card.perkDescription && (
@@ -1290,7 +1354,7 @@ export function VipTapCard({
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 placeholder="e.g. Rudo Moyo"
-                className="h-11 rounded-xl shadow-none"
+                className="h-10 rounded-xl shadow-none"
                 style={{ backgroundColor: theme.inputBg }}
               />
             </div>
@@ -1309,7 +1373,7 @@ export function VipTapCard({
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder={phonePlaceholder}
-                className="h-11 rounded-xl tabular-nums shadow-none"
+                className="h-10 rounded-xl tabular-nums shadow-none"
                 style={{ backgroundColor: theme.inputBg }}
               />
             </div>
@@ -1404,12 +1468,12 @@ export function VipTapCard({
               >
                 <SelectTrigger
                   id="birthdayMonth"
-                  className="w-full h-11 rounded-xl shadow-none"
+                  className="w-full h-10 rounded-xl shadow-none"
                   style={{ backgroundColor: theme.inputBg }}
                 >
                   <SelectValue placeholder="Prefer not to say" />
                 </SelectTrigger>
-                <SelectContent className="z-[60] glass-panel" style={rootVars}>
+                <SelectContent className="z-[60] bg-popover" style={rootVars}>
                   <SelectItem value="none">Prefer not to say</SelectItem>
                   {MONTHS.map((name, idx) => (
                     <SelectItem key={name} value={String(idx + 1)}>
@@ -1422,13 +1486,13 @@ export function VipTapCard({
 
             <div className="flex items-start gap-2.5 pt-1">
               <Checkbox
-                id="vipConsent"
+                id="memberConsent"
                 checked={consentAccepted}
                 onCheckedChange={(checked) => setConsentAccepted(checked === true)}
                 className="mt-0.5"
               />
               <Label
-                htmlFor="vipConsent"
+                htmlFor="memberConsent"
                 className="text-xs font-normal leading-relaxed text-muted-foreground cursor-pointer"
               >
                 I agree to receive personalised WhatsApp messages, offers, and updates from{" "}
@@ -1448,9 +1512,9 @@ export function VipTapCard({
             <Button
               type="submit"
               disabled={submitting}
-              className="w-full h-12 rounded-full text-sm font-semibold"
+              className="w-full h-11 rounded-full text-sm font-semibold shadow-none"
             >
-              {submitting ? "Generating VIP Pass..." : "Get My VIP Pass"}
+              {submitting ? "Creating Member Pass..." : "Get My Member Pass"}
             </Button>
           </form>
         </SheetContent>

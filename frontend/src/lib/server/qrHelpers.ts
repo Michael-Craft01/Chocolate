@@ -132,7 +132,7 @@ export function buildWelcomeMessagePreview(params: {
     googleReviewUrl?: string | null;
 }): string {
     const lines = [
-        `Hi ${params.firstName}! Welcome to ${params.workspaceName} VIP Club.`,
+        `Hi ${params.firstName}! Welcome to ${params.workspaceName} Member Club.`,
         `Your perk: ${params.perkTitle}`,
         `Voucher code: ${params.voucherCode} (show to staff to redeem).`,
     ];

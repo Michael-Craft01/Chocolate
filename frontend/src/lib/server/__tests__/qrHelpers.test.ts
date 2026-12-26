@@ -94,6 +94,7 @@ test('buildWelcomeMessagePreview includes voucher, opt-out, and safe review link
         googleReviewUrl: 'https://g.page/r/pabloz/review',
     });
     assert.match(withSafeUrl, /Hi Rudo!/);
+    assert.match(withSafeUrl, /Member Club/);
     assert.match(withSafeUrl, /PABL-7K2M9Q/);
     assert.match(withSafeUrl, /https:\/\/g\.page\/r\/pabloz\/review/);
     assert.match(withSafeUrl, /Reply STOP/);
