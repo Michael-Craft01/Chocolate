@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { X, Plus, Trash2, Sparkles, Upload } from "lucide-react";
 import { sameOriginJson } from "@/lib/api";
 import { uploadVenueImage } from "@/lib/imageUpload";
@@ -14,6 +14,7 @@ import type {
 import { VENUE_THEME_LIST } from "@/components/vip/venueThemes";
 import { QrPrintPreview } from "./QrPrintPreview";
 import type { WorkspaceRow } from "./types";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -87,6 +88,48 @@ function safeThumbSrc(url: string | null | undefined): string | null {
   }
 }
 
+function splitCommaInputPreservingSpaces(raw: string): string[] {
+  return raw.split(",").map((segment, idx) => (idx === 0 ? segment : segment.replace(/^ /, "")));
+}
+
+function itemHasContent(item: VenueMenuItem): boolean {
+  return Boolean(
+    item.imageUrl?.trim() ||
+      item.description?.trim() ||
+      item.price?.trim() ||
+      item.tag?.trim() ||
+      item.featured ||
+      (item.portions || []).some((p) => p.trim().length > 0) ||
+      (item.extras || []).some((x) => x.trim().length > 0)
+  );
+}
+
+function findMenuValidationError(sections: VenueMenuSection[]): string | null {
+  for (let sIdx = 0; sIdx < sections.length; sIdx++) {
+    const section = sections[sIdx];
+    const sectionTitle = section.title.trim();
+    const sectionLabel = sectionTitle || `Section #${sIdx + 1}`;
+    let namedCount = 0;
+
+    for (let iIdx = 0; iIdx < section.items.length; iIdx++) {
+      const item = section.items[iIdx];
+      const name = item.name.trim();
+      if (!name) {
+        if (itemHasContent(item)) {
+          return `Dish #${iIdx + 1} in "${sectionLabel}" needs a name before saving.`;
+        }
+        continue;
+      }
+      namedCount++;
+    }
+
+    if (namedCount > 0 && !sectionTitle) {
+      return `Menu section #${sIdx + 1} needs a title before saving.`;
+    }
+  }
+  return null;
+}
+
 export function VenueMicrositeModal({
   workspace,
   initialTab = "profile",
@@ -94,9 +137,30 @@ export function VenueMicrositeModal({
   onClose,
   onSaved,
 }: Props) {
+  const workspaceId = workspace?.id ?? null;
+  const workspaceName = workspace?.name ?? "";
+  const defaultPerkTitleRef = useRef(workspace?.defaultPerkTitle ?? "");
+  const defaultPerkTermsRef = useRef(workspace?.defaultPerkTerms ?? "");
+  const onCloseRef = useRef(onClose);
+  const onSavedRef = useRef(onSaved);
+
+  useEffect(() => {
+    defaultPerkTitleRef.current = workspace?.defaultPerkTitle ?? "";
+    defaultPerkTermsRef.current = workspace?.defaultPerkTerms ?? "";
+  }, [workspace?.defaultPerkTitle, workspace?.defaultPerkTerms]);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    onSavedRef.current = onSaved;
+  }, [onSaved]);
+
   const [tab, setTab] = useState<VenueMicrositeTab>(initialTab);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [aiBusyKey, setAiBusyKey] = useState<string | null>(null);
   const [uploadBusyKey, setUploadBusyKey] = useState<string | null>(null);
   const [heroUrlDraft, setHeroUrlDraft] = useState("");
@@ -125,8 +189,38 @@ export function VenueMicrositeModal({
   const [redeeming, setRedeeming] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
 
+  const applyServerSnapshot = useCallback(
+    (snapshot: {
+      googleReviewUrl: string | null;
+      microsite: VenueMicrositeConfig;
+      qrCard?: VenueQrCardSummary | null;
+    }) => {
+      setThemePreset(snapshot.microsite.themePreset || "crisp_orange");
+      setGoogleReviewUrl(snapshot.googleReviewUrl || "");
+      setTagline(snapshot.microsite.tagline || "");
+      setAddress(snapshot.microsite.address || "");
+      setOpeningHours(snapshot.microsite.openingHours || "");
+      setHeroImages(snapshot.microsite.heroImages || []);
+      setMenuSections(snapshot.microsite.menuSections || []);
+      setEvents(snapshot.microsite.events || []);
+      setInstagram(snapshot.microsite.socials.instagram || "");
+      setFacebook(snapshot.microsite.socials.facebook || "");
+      setTiktok(snapshot.microsite.socials.tiktok || "");
+      setWebsite(snapshot.microsite.socials.website || "");
+      setVenuePhone(snapshot.microsite.socials.phone || "");
+      if (snapshot.qrCard !== undefined) {
+        setQrCard(snapshot.qrCard ?? null);
+        setPerkTitle(snapshot.qrCard?.perkTitle || defaultPerkTitleRef.current || "");
+        setPerkDescription(snapshot.qrCard?.perkDescription || "");
+        setTermsText(snapshot.qrCard?.termsText || defaultPerkTermsRef.current || "");
+      }
+      setHasUnsavedChanges(false);
+    },
+    []
+  );
+
   const loadMicrosite = useCallback(async () => {
-    if (!workspace) return;
+    if (!workspaceId) return;
     setLoading(true);
     setError(null);
     setNotice(null);
@@ -135,48 +229,47 @@ export function VenueMicrositeModal({
         googleReviewUrl: string | null;
         microsite: VenueMicrositeConfig;
         qrCard?: VenueQrCardSummary | null;
-      }>(`/api/workspaces/${encodeURIComponent(workspace.id)}/microsite`);
+      }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/microsite`);
 
-      setThemePreset(res.microsite.themePreset || "crisp_orange");
-      setGoogleReviewUrl(res.googleReviewUrl || "");
-      setTagline(res.microsite.tagline || "");
-      setAddress(res.microsite.address || "");
-      setOpeningHours(res.microsite.openingHours || "");
-      setHeroImages(res.microsite.heroImages || []);
       setHeroUrlDraft("");
-      setMenuSections(res.microsite.menuSections || []);
-      setEvents(res.microsite.events || []);
-      setInstagram(res.microsite.socials.instagram || "");
-      setFacebook(res.microsite.socials.facebook || "");
-      setTiktok(res.microsite.socials.tiktok || "");
-      setWebsite(res.microsite.socials.website || "");
-      setVenuePhone(res.microsite.socials.phone || "");
-      setQrCard(res.qrCard ?? null);
-      setPerkTitle(res.qrCard?.perkTitle || workspace.defaultPerkTitle || "");
-      setPerkDescription(res.qrCard?.perkDescription || "");
-      setTermsText(res.qrCard?.termsText || workspace.defaultPerkTerms || "");
       setVoucherCode("");
       setCopiedUrl(false);
+      applyServerSnapshot({
+        googleReviewUrl: res.googleReviewUrl,
+        microsite: res.microsite,
+        qrCard: res.qrCard ?? null,
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load venue microsite.");
     } finally {
       setLoading(false);
     }
-  }, [workspace]);
+  }, [workspaceId, applyServerSnapshot]);
 
   useEffect(() => {
-    if (!workspace) return;
+    if (!workspaceId) return;
     setTab(initialTab);
+  }, [workspaceId, initialTab]);
+
+  useEffect(() => {
+    if (!workspaceId) return;
     loadMicrosite();
-    if (inline) return;
+  }, [workspaceId, loadMicrosite]);
+
+  useEffect(() => {
+    if (!workspaceId || inline) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") onCloseRef.current();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [workspace, initialTab, inline, loadMicrosite, onClose]);
+  }, [workspaceId, inline]);
 
   if (!workspace) return null;
+
+  const markDirty = () => {
+    setHasUnsavedChanges(true);
+  };
 
   const generateAiCopy = async (
     busyKey: string,
@@ -199,7 +292,10 @@ export function VenueMicrositeModal({
           ...payload,
         }),
       });
-      if (res.text) onText(res.text);
+      if (res.text) {
+        onText(res.text);
+        markDirty();
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "AI write failed.");
     } finally {
@@ -215,16 +311,19 @@ export function VenueMicrositeModal({
         items: [createBlankItem()],
       },
     ]);
+    markDirty();
   };
 
   const removeMenuSection = (sIdx: number) => {
     setMenuSections((prev) => prev.filter((_, idx) => idx !== sIdx));
+    markDirty();
   };
 
   const updateSectionTitle = (sIdx: number, title: string) => {
     setMenuSections((prev) =>
       prev.map((sec, idx) => (idx === sIdx ? { ...sec, title } : sec))
     );
+    markDirty();
   };
 
   const addMenuItem = (sIdx: number) => {
@@ -233,6 +332,7 @@ export function VenueMicrositeModal({
         idx === sIdx ? { ...sec, items: [...sec.items, createBlankItem()] } : sec
       )
     );
+    markDirty();
   };
 
   const removeMenuItem = (sIdx: number, iIdx: number) => {
@@ -243,6 +343,7 @@ export function VenueMicrositeModal({
           : sec
       )
     );
+    markDirty();
   };
 
   const updateMenuItem = (sIdx: number, iIdx: number, patch: Partial<VenueMenuItem>) => {
@@ -258,20 +359,119 @@ export function VenueMicrositeModal({
           : sec
       )
     );
+    markDirty();
   };
 
   const addEvent = () => {
     setEvents((prev) => [...prev, { title: "", dateLabel: "", description: "" }]);
+    markDirty();
   };
 
   const removeEvent = (eIdx: number) => {
     setEvents((prev) => prev.filter((_, idx) => idx !== eIdx));
+    markDirty();
   };
 
   const updateEvent = (eIdx: number, patch: Partial<VenueEventItem>) => {
     setEvents((prev) =>
       prev.map((ev, idx) => (idx === eIdx ? { ...ev, ...patch } : ev))
     );
+    markDirty();
+  };
+
+  const persistMicrosite = async (
+    overrides?: { heroImages?: string[]; menuSections?: VenueMenuSection[] },
+    opts?: { silent?: boolean; noticeMessage?: string }
+  ): Promise<boolean> => {
+    const nextHeroImages = (overrides?.heroImages ?? heroImages).slice(0, 5);
+    const nextMenuSections = overrides?.menuSections ?? menuSections;
+
+    const menuValidationError = findMenuValidationError(nextMenuSections);
+    if (menuValidationError) {
+      if (opts?.silent) {
+        setHasUnsavedChanges(true);
+        setNotice(`Photo uploaded — ${menuValidationError}`);
+        return false;
+      }
+      setError(menuValidationError);
+      setNotice(null);
+      setTab("menu");
+      return false;
+    }
+
+    setSaving(true);
+    setError(null);
+    if (!opts?.silent) {
+      setNotice(null);
+    }
+
+    try {
+      const vipPerk: {
+        perkTitle?: string;
+        perkDescription: string | null;
+        termsText: string | null;
+      } = {
+        perkDescription: perkDescription.trim() || null,
+        termsText: termsText.trim() || null,
+      };
+      if (perkTitle.trim()) {
+        vipPerk.perkTitle = perkTitle.trim();
+      }
+
+      const saved = await sameOriginJson<{
+        googleReviewUrl: string | null;
+        microsite: VenueMicrositeConfig;
+        qrCard?: VenueQrCardSummary | null;
+      }>(`/api/workspaces/${encodeURIComponent(workspace.id)}/microsite`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          googleReviewUrl: googleReviewUrl.trim() || null,
+          vipPerk,
+          microsite: {
+            themePreset,
+            tagline: tagline.trim() || null,
+            address: address.trim() || null,
+            openingHours: openingHours.trim() || null,
+            heroImages: nextHeroImages,
+            menuSections: nextMenuSections,
+            events,
+            socials: {
+              instagram: instagram.trim() || null,
+              facebook: facebook.trim() || null,
+              tiktok: tiktok.trim() || null,
+              website: website.trim() || null,
+              phone: venuePhone.trim() || null,
+            },
+          },
+        }),
+      });
+
+      if (saved.microsite) {
+        applyServerSnapshot({
+          googleReviewUrl: saved.googleReviewUrl ?? (googleReviewUrl.trim() || null),
+          microsite: saved.microsite,
+          qrCard: saved.qrCard,
+        });
+      } else {
+        if (saved.qrCard) setQrCard(saved.qrCard);
+        setHasUnsavedChanges(false);
+      }
+
+      setNotice(
+        opts?.noticeMessage ||
+          "Saved. The uniform NFC/QR card for this venue now reflects the latest website."
+      );
+      await onSavedRef.current(workspaceName);
+      return true;
+    } catch (err) {
+      if (opts?.silent) {
+        setHasUnsavedChanges(true);
+      }
+      setError(err instanceof Error ? err.message : "Failed to save venue microsite.");
+      return false;
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleHeroFileUpload = async (file: File | undefined) => {
@@ -285,11 +485,20 @@ export function VenueMicrositeModal({
     setNotice(null);
     try {
       const uploaded = await uploadVenueImage(workspace.id, file);
-      setHeroImages((prev) => (prev.length >= 5 || prev.includes(uploaded.url) ? prev : [...prev, uploaded.url]));
-      setNotice(
-        uploaded.deduplicated
-          ? "Photo already stored (deduplicated by SHA-256 hash) and linked."
-          : `Photo uploaded (${Math.max(1, Math.round(uploaded.sizeBytes / 1024))} KB). Remember to click Save Website.`
+      const nextHeroImages =
+        heroImages.length >= 5 || heroImages.includes(uploaded.url)
+          ? heroImages
+          : [...heroImages, uploaded.url];
+      setHeroImages(nextHeroImages);
+      setHasUnsavedChanges(true);
+      await persistMicrosite(
+        { heroImages: nextHeroImages },
+        {
+          silent: true,
+          noticeMessage: uploaded.deduplicated
+            ? "Photo reused from storage (SHA-256 hash) and saved."
+            : `Photo uploaded (${Math.max(1, Math.round(uploaded.sizeBytes / 1024))} KB) and saved.`,
+        }
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to upload hero photo.");
@@ -312,6 +521,7 @@ export function VenueMicrositeModal({
     setHeroImages((prev) => (prev.includes(trimmed) ? prev : [...prev, trimmed]));
     setHeroUrlDraft("");
     setError(null);
+    markDirty();
   };
 
   const handleDishFileUpload = async (sIdx: number, iIdx: number, file: File | undefined) => {
@@ -322,11 +532,33 @@ export function VenueMicrositeModal({
     setNotice(null);
     try {
       const uploaded = await uploadVenueImage(workspace.id, file);
-      updateMenuItem(sIdx, iIdx, { imageUrl: uploaded.url });
-      setNotice(
-        uploaded.deduplicated
-          ? "Dish photo reused from storage (SHA-256 match). Click Save Website to apply."
-          : `Dish photo uploaded (${Math.max(1, Math.round(uploaded.sizeBytes / 1024))} KB). Click Save Website to apply.`
+      const nextSections = menuSections.map((sec, idx) =>
+        idx === sIdx
+          ? {
+              ...sec,
+              items: sec.items.map((item, itemIndex) =>
+                itemIndex === iIdx ? { ...item, imageUrl: uploaded.url } : item
+              ),
+            }
+          : sec
+      );
+      setMenuSections(nextSections);
+      setHasUnsavedChanges(true);
+
+      const targetItem = nextSections[sIdx]?.items[iIdx];
+      if (targetItem && !targetItem.name.trim()) {
+        setNotice("Photo uploaded — enter a dish name and click Save Changes.");
+        return;
+      }
+
+      await persistMicrosite(
+        { menuSections: nextSections },
+        {
+          silent: true,
+          noticeMessage: uploaded.deduplicated
+            ? "Dish photo reused from storage (SHA-256 match) and saved."
+            : `Dish photo uploaded (${Math.max(1, Math.round(uploaded.sizeBytes / 1024))} KB) and saved.`,
+        }
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to upload dish photo.");
@@ -368,56 +600,7 @@ export function VenueMicrositeModal({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSaving(true);
-    setError(null);
-    setNotice(null);
-    try {
-      const vipPerk: {
-        perkTitle?: string;
-        perkDescription: string | null;
-        termsText: string | null;
-      } = {
-        perkDescription: perkDescription.trim() || null,
-        termsText: termsText.trim() || null,
-      };
-      if (perkTitle.trim()) {
-        vipPerk.perkTitle = perkTitle.trim();
-      }
-
-      const saved = await sameOriginJson<{ qrCard?: VenueQrCardSummary | null }>(
-        `/api/workspaces/${encodeURIComponent(workspace.id)}/microsite`,
-        {
-          method: "PATCH",
-          body: JSON.stringify({
-            googleReviewUrl: googleReviewUrl.trim() || null,
-            vipPerk,
-            microsite: {
-              themePreset,
-              tagline: tagline.trim() || null,
-              address: address.trim() || null,
-              openingHours: openingHours.trim() || null,
-              heroImages: heroImages.slice(0, 5),
-              menuSections,
-              events,
-              socials: {
-                instagram: instagram.trim() || null,
-                facebook: facebook.trim() || null,
-                tiktok: tiktok.trim() || null,
-                website: website.trim() || null,
-                phone: venuePhone.trim() || null,
-              },
-            },
-          }),
-        }
-      );
-      if (saved.qrCard) setQrCard(saved.qrCard);
-      setNotice("Saved. The uniform NFC/QR card for this venue now reflects the latest website.");
-      await onSaved(workspace.name);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save venue microsite.");
-    } finally {
-      setSaving(false);
-    }
+    await persistMicrosite();
   };
 
   const innerCard = (
@@ -425,7 +608,7 @@ export function VenueMicrositeModal({
         className={
           inline
             ? "w-full rounded-2xl surface-card text-foreground flex flex-col overflow-hidden"
-            : "w-full flex flex-col overflow-hidden"
+            : "w-full flex-1 min-h-0 flex flex-col overflow-hidden"
         }
       >
         {inline && (
@@ -437,38 +620,62 @@ export function VenueMicrositeModal({
           </div>
         )}
 
-        <div className="border-b border-border/60 px-5 py-2.5 overflow-x-auto no-scrollbar shrink-0">
-          <Tabs value={tab} onValueChange={(v) => setTab(v as VenueMicrositeTab)}>
-            <TabsList className="h-8">
-              {TABS.map((t) => (
-                <TabsTrigger key={t.key} value={t.key} className="text-xs px-3">
-                  {t.label}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          </Tabs>
-        </div>
-
-        {(error || notice) && (
-          <div className="shrink-0 space-y-2 border-b border-border/60 px-5 py-2.5">
-            {error && (
-              <div
-                role="alert"
-                className="rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-600 dark:text-red-300"
+        <form onSubmit={handleSave} noValidate className="flex-1 min-h-0 flex flex-col overflow-hidden">
+          <div className="sticky top-0 z-10 border-b border-border/60 bg-card/95 backdrop-blur px-5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+            <div className="overflow-x-auto no-scrollbar max-w-full">
+              <Tabs value={tab} onValueChange={(v) => setTab(v as VenueMicrositeTab)}>
+                <TabsList className="h-8">
+                  {TABS.map((t) => (
+                    <TabsTrigger key={t.key} value={t.key} className="text-xs px-3">
+                      {t.label}
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+              </Tabs>
+            </div>
+            <div className="flex items-center gap-2 shrink-0 ml-auto">
+              {hasUnsavedChanges && (
+                <Badge
+                  variant="outline"
+                  className="rounded-full border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-[10.5px] font-medium"
+                >
+                  Unsaved changes
+                </Badge>
+              )}
+              <Button
+                type="submit"
+                size="sm"
+                disabled={saving || loading}
+                className={
+                  hasUnsavedChanges
+                    ? "btn-brand rounded-full font-semibold px-4"
+                    : "rounded-full bg-foreground text-background hover:bg-foreground/90 font-semibold px-4"
+                }
               >
-                {error}
-              </div>
-            )}
-            {notice && (
-              <div className="rounded-md border border-border bg-secondary px-3 py-2 text-xs">
-                {notice}
-              </div>
-            )}
+                {saving ? "Saving..." : "Save Changes"}
+              </Button>
+            </div>
           </div>
-        )}
 
-        <form onSubmit={handleSave} className="flex-1 overflow-y-auto flex flex-col">
-          <div className="p-5 flex flex-col gap-5 text-sm flex-1">
+          {(error || notice) && (
+            <div className="shrink-0 space-y-2 border-b border-border/60 px-5 py-2.5">
+              {error && (
+                <div
+                  role="alert"
+                  className="rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-600 dark:text-red-300"
+                >
+                  {error}
+                </div>
+              )}
+              {notice && (
+                <div className="rounded-md border border-border bg-secondary px-3 py-2 text-xs">
+                  {notice}
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="p-5 flex flex-col gap-5 text-sm flex-1 min-h-0 overflow-y-auto">
             {loading ? (
               <p className="text-xs text-muted-foreground">Loading...</p>
             ) : (
@@ -485,7 +692,10 @@ export function VenueMicrositeModal({
                               key={preset.id}
                               type="button"
                               variant="outline"
-                              onClick={() => setThemePreset(preset.id)}
+                              onClick={() => {
+                                setThemePreset(preset.id);
+                                markDirty();
+                              }}
                               className={`h-auto rounded-xl p-3 flex-col items-start gap-2 text-left ${
                                 selected
                                   ? "border-primary ring-2 ring-primary/30"
@@ -535,7 +745,10 @@ export function VenueMicrositeModal({
                         type="text"
                         maxLength={160}
                         value={tagline}
-                        onChange={(e) => setTagline(e.target.value)}
+                        onChange={(e) => {
+                          setTagline(e.target.value);
+                          markDirty();
+                        }}
                         placeholder="Wood-fired grill & cocktails"
                       />
                     </div>
@@ -547,7 +760,10 @@ export function VenueMicrositeModal({
                           type="text"
                           maxLength={200}
                           value={address}
-                          onChange={(e) => setAddress(e.target.value)}
+                          onChange={(e) => {
+                            setAddress(e.target.value);
+                            markDirty();
+                          }}
                           placeholder="12 Sam Levy's Village, Borrowdale"
                         />
                       </div>
@@ -558,7 +774,10 @@ export function VenueMicrositeModal({
                           type="text"
                           maxLength={160}
                           value={openingHours}
-                          onChange={(e) => setOpeningHours(e.target.value)}
+                          onChange={(e) => {
+                            setOpeningHours(e.target.value);
+                            markDirty();
+                          }}
                           placeholder="Tue–Sun · 11:00 – 22:00"
                         />
                       </div>
@@ -569,7 +788,10 @@ export function VenueMicrositeModal({
                       <Input
                         type="url"
                         value={googleReviewUrl}
-                        onChange={(e) => setGoogleReviewUrl(e.target.value)}
+                        onChange={(e) => {
+                          setGoogleReviewUrl(e.target.value);
+                          markDirty();
+                        }}
                         placeholder="https://g.page/r/..."
                       />
                     </div>
@@ -619,9 +841,10 @@ export function VenueMicrositeModal({
                                   size="icon-xs"
                                   variant="secondary"
                                   aria-label="Remove hero photo"
-                                  onClick={() =>
-                                    setHeroImages((prev) => prev.filter((_, i) => i !== idx))
-                                  }
+                                  onClick={() => {
+                                    setHeroImages((prev) => prev.filter((_, i) => i !== idx));
+                                    markDirty();
+                                  }}
                                   className="absolute top-1 right-1 h-5 w-5 rounded-full bg-black/70 text-white hover:bg-black/85"
                                 >
                                   <X className="h-3 w-3" />
@@ -853,7 +1076,7 @@ export function VenueMicrositeModal({
                                         value={(item.portions || []).join(", ")}
                                         onChange={(e) =>
                                           updateMenuItem(sIdx, iIdx, {
-                                            portions: e.target.value.split(",").map((s) => s.trim()),
+                                            portions: splitCommaInputPreservingSpaces(e.target.value),
                                           })
                                         }
                                         placeholder="Portions (e.g. Regular, Large)"
@@ -864,7 +1087,7 @@ export function VenueMicrositeModal({
                                         value={(item.extras || []).join(", ")}
                                         onChange={(e) =>
                                           updateMenuItem(sIdx, iIdx, {
-                                            extras: e.target.value.split(",").map((s) => s.trim()),
+                                            extras: splitCommaInputPreservingSpaces(e.target.value),
                                           })
                                         }
                                         placeholder="Extras (e.g. Avocado, Sauce)"
@@ -981,7 +1204,10 @@ export function VenueMicrositeModal({
                         <Input
                           type="url"
                           value={instagram}
-                          onChange={(e) => setInstagram(e.target.value)}
+                          onChange={(e) => {
+                            setInstagram(e.target.value);
+                            markDirty();
+                          }}
                           placeholder="https://instagram.com/..."
                         />
                       </div>
@@ -991,7 +1217,10 @@ export function VenueMicrositeModal({
                         <Input
                           type="url"
                           value={facebook}
-                          onChange={(e) => setFacebook(e.target.value)}
+                          onChange={(e) => {
+                            setFacebook(e.target.value);
+                            markDirty();
+                          }}
                           placeholder="https://facebook.com/..."
                         />
                       </div>
@@ -1001,7 +1230,10 @@ export function VenueMicrositeModal({
                         <Input
                           type="url"
                           value={tiktok}
-                          onChange={(e) => setTiktok(e.target.value)}
+                          onChange={(e) => {
+                            setTiktok(e.target.value);
+                            markDirty();
+                          }}
                           placeholder="https://tiktok.com/@..."
                         />
                       </div>
@@ -1011,7 +1243,10 @@ export function VenueMicrositeModal({
                         <Input
                           type="url"
                           value={website}
-                          onChange={(e) => setWebsite(e.target.value)}
+                          onChange={(e) => {
+                            setWebsite(e.target.value);
+                            markDirty();
+                          }}
                           placeholder="https://venue.co.zw"
                         />
                       </div>
@@ -1022,7 +1257,10 @@ export function VenueMicrositeModal({
                       <Input
                         type="tel"
                         value={venuePhone}
-                        onChange={(e) => setVenuePhone(e.target.value)}
+                        onChange={(e) => {
+                          setVenuePhone(e.target.value);
+                          markDirty();
+                        }}
                         placeholder="+263 77 123 4567"
                       />
                     </div>
@@ -1039,7 +1277,10 @@ export function VenueMicrositeModal({
                             type="text"
                             maxLength={160}
                             value={perkTitle}
-                            onChange={(e) => setPerkTitle(e.target.value)}
+                            onChange={(e) => {
+                              setPerkTitle(e.target.value);
+                              markDirty();
+                            }}
                             placeholder="10% off next visit"
                           />
                         </div>
@@ -1075,7 +1316,10 @@ export function VenueMicrositeModal({
                             type="text"
                             maxLength={1000}
                             value={perkDescription}
-                            onChange={(e) => setPerkDescription(e.target.value)}
+                            onChange={(e) => {
+                              setPerkDescription(e.target.value);
+                              markDirty();
+                            }}
                             placeholder="Exclusive offers & birthday treats."
                           />
                         </div>
@@ -1086,7 +1330,10 @@ export function VenueMicrositeModal({
                             type="text"
                             maxLength={1000}
                             value={termsText}
-                            onChange={(e) => setTermsText(e.target.value)}
+                            onChange={(e) => {
+                              setTermsText(e.target.value);
+                              markDirty();
+                            }}
                             placeholder="Valid dine-in only. One per guest."
                           />
                         </div>
@@ -1166,9 +1413,13 @@ export function VenueMicrositeModal({
               type="submit"
               size="sm"
               disabled={saving || loading}
-              className="rounded-full bg-foreground text-background hover:bg-foreground/90 font-semibold px-4"
+              className={
+                hasUnsavedChanges
+                  ? "btn-brand rounded-full font-semibold px-4"
+                  : "rounded-full bg-foreground text-background hover:bg-foreground/90 font-semibold px-4"
+              }
             >
-              {saving ? "Saving..." : "Save"}
+              {saving ? "Saving..." : "Save Changes"}
             </Button>
           </div>
         </form>

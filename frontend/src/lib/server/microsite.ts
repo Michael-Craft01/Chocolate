@@ -267,7 +267,26 @@ export function validateAndSanitizeMicrosite(
         if (!rawItem || typeof rawItem !== 'object' || Array.isArray(rawItem)) continue;
         const item = rawItem as Record<string, unknown>;
         const name = asOptionalText(item.name, 100);
-        if (!name) continue;
+        const portions = sanitizeShortStringList(item.portions, 6, 32);
+        const extras = sanitizeShortStringList(item.extras, 8, 40);
+        const hasContent = Boolean(
+          asOptionalText(item.imageUrl, 2048) ||
+            asOptionalText(item.description, 400) ||
+            asOptionalText(item.price, 32) ||
+            asOptionalText(item.tag, 32) ||
+            Boolean(item.featured) ||
+            portions.length > 0 ||
+            extras.length > 0
+        );
+        if (!name) {
+          if (hasContent) {
+            return {
+              ok: false,
+              error: 'Every menu dish with a photo or details must have a dish name.',
+            };
+          }
+          continue;
+        }
 
         const imgCheck = sanitizeImageSrc(item.imageUrl, `Image URL for "${name}"`);
         if (!imgCheck.ok) return { ok: false, error: imgCheck.error };
@@ -284,12 +303,18 @@ export function validateAndSanitizeMicrosite(
           tag: asOptionalText(item.tag, 32),
           imageUrl: imgCheck.value,
           featured: Boolean(item.featured),
-          portions: sanitizeShortStringList(item.portions, 6, 32),
-          extras: sanitizeShortStringList(item.extras, 8, 40),
+          portions,
+          extras,
         });
       }
 
-      if (!title || items.length === 0) continue;
+      if (items.length === 0) continue;
+      if (!title) {
+        return {
+          ok: false,
+          error: 'Every menu section with dishes must have a section title.',
+        };
+      }
       menuSections.push({ title, items });
     }
   }

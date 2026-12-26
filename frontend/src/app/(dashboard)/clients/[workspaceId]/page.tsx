@@ -144,26 +144,39 @@ export default function ClientWorkspaceHubPage() {
   const [savingLimits, setSavingLimits] = useState(false);
   const [savingAccountId, setSavingAccountId] = useState<string | null>(null);
 
-  const loadWorkspace = useCallback(async () => {
-    if (!workspaceId) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await sameOriginJson<WorkspaceDetail>(
-        `/api/workspaces/${encodeURIComponent(workspaceId)}`
-      );
-      setWorkspace(data);
-    } catch (err) {
-      if (err instanceof ApiRequestError && err.status === 404) {
-        setError("Workspace not found.");
-      } else {
-        setError(err instanceof Error ? err.message : "Failed to load workspace.");
+  const loadWorkspace = useCallback(
+    async (silent = false) => {
+      if (!workspaceId) return;
+      if (!silent) {
+        setLoading(true);
       }
-      setWorkspace(null);
-    } finally {
-      setLoading(false);
-    }
-  }, [workspaceId]);
+      setError(null);
+      try {
+        const data = await sameOriginJson<WorkspaceDetail>(
+          `/api/workspaces/${encodeURIComponent(workspaceId)}`
+        );
+        setWorkspace(data);
+      } catch (err) {
+        if (!silent) {
+          if (err instanceof ApiRequestError && err.status === 404) {
+            setError("Workspace not found.");
+          } else {
+            setError(err instanceof Error ? err.message : "Failed to load workspace.");
+          }
+          setWorkspace(null);
+        } else {
+          setNotice(err instanceof Error ? err.message : "Failed to refresh workspace.");
+        }
+      } finally {
+        if (!silent) {
+          setLoading(false);
+        }
+      }
+    },
+    [workspaceId]
+  );
+
+  const noopClose = useCallback(() => {}, []);
 
   const loadVipData = useCallback(async () => {
     if (!workspaceId) return;
@@ -568,10 +581,10 @@ export default function ClientWorkspaceHubPage() {
             workspace={workspace}
             initialTab="profile"
             inline
-            onClose={() => undefined}
+            onClose={noopClose}
             onSaved={async (name) => {
               setNotice(`Updated microsite for "${name}".`);
-              await loadWorkspace();
+              await loadWorkspace(true);
             }}
           />
         </TabsContent>
@@ -581,10 +594,10 @@ export default function ClientWorkspaceHubPage() {
             workspace={workspace}
             initialTab="vip_qr"
             inline
-            onClose={() => undefined}
+            onClose={noopClose}
             onSaved={async (name) => {
               setNotice(`Updated QR & VIP pass for "${name}".`);
-              await loadWorkspace();
+              await loadWorkspace(true);
             }}
           />
         </TabsContent>
