@@ -16,6 +16,9 @@ export function QrCardsModal({ workspace, onClose, onChanged }: Props) {
   const [loading, setLoading] = useState(false);
   const [label, setLabel] = useState("");
   const [perkTitle, setPerkTitle] = useState("");
+  const [perkDescription, setPerkDescription] = useState("");
+  const [termsText, setTermsText] = useState("");
+  const [customCode, setCustomCode] = useState("");
   const [creating, setCreating] = useState(false);
   const [voucherCode, setVoucherCode] = useState("");
   const [redeeming, setRedeeming] = useState(false);
@@ -42,6 +45,9 @@ export function QrCardsModal({ workspace, onClose, onChanged }: Props) {
   useEffect(() => {
     if (!workspace) return;
     setPerkTitle(workspace.defaultPerkTitle || "");
+    setTermsText(workspace.defaultPerkTerms || "");
+    setPerkDescription("");
+    setCustomCode("");
     setNotice(null);
     setError(null);
     loadCards();
@@ -60,14 +66,22 @@ export function QrCardsModal({ workspace, onClose, onChanged }: Props) {
     setError(null);
     setNotice(null);
     try {
+      const payload: Record<string, string | null> = {
+        label: label.trim(),
+        perkTitle: perkTitle.trim(),
+        perkDescription: perkDescription.trim() || null,
+        termsText: termsText.trim() || null,
+      };
+      if (customCode.trim()) {
+        payload.code = customCode.trim().toLowerCase();
+      }
       await sameOriginJson(`/api/workspaces/${encodeURIComponent(workspace.id)}/qr-codes`, {
         method: "POST",
-        body: JSON.stringify({
-          label: label.trim(),
-          perkTitle: perkTitle.trim(),
-        }),
+        body: JSON.stringify(payload),
       });
       setLabel("");
+      setPerkDescription("");
+      setCustomCode("");
       setNotice("Card created.");
       await loadCards();
       await onChanged();
@@ -123,7 +137,12 @@ export function QrCardsModal({ workspace, onClose, onChanged }: Props) {
         <div className="flex items-center justify-between border-b border-border px-5 py-4">
           <div>
             <h2 className="text-base font-semibold">NFC / QR VIP Cards</h2>
-            <p className="text-xs text-muted-foreground mt-0.5">{workspace.name}</p>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              {workspace.name} ·{" "}
+              {workspace.googleReviewUrl
+                ? "Google Review link configured"
+                : "No Google Review link set"}
+            </p>
           </div>
           <button
             type="button"
@@ -145,38 +164,81 @@ export function QrCardsModal({ workspace, onClose, onChanged }: Props) {
             <div className="rounded-md border border-border bg-secondary px-3 py-2 text-xs">{notice}</div>
           )}
 
-          <form onSubmit={handleCreate} className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2 items-end">
-            <label className="space-y-1">
-              <span className="text-xs font-medium text-muted-foreground block">Card Label</span>
+          <form onSubmit={handleCreate} className="space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <label className="space-y-1">
+                <span className="text-xs font-medium text-muted-foreground block">Card Label</span>
+                <input
+                  type="text"
+                  required
+                  maxLength={80}
+                  value={label}
+                  onChange={(e) => setLabel(e.target.value)}
+                  placeholder="Table 1"
+                  className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-xs font-medium text-muted-foreground block">VIP Perk Title</span>
+                <input
+                  type="text"
+                  required
+                  maxLength={160}
+                  value={perkTitle}
+                  onChange={(e) => setPerkTitle(e.target.value)}
+                  placeholder="10% off next visit"
+                  className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
+                />
+              </label>
+            </div>
+            <label className="space-y-1 block">
+              <span className="text-xs font-medium text-muted-foreground block">
+                Perk Description <span className="font-normal opacity-80">(optional)</span>
+              </span>
               <input
                 type="text"
-                required
-                maxLength={80}
-                value={label}
-                onChange={(e) => setLabel(e.target.value)}
-                placeholder="Table 1"
+                maxLength={1000}
+                value={perkDescription}
+                onChange={(e) => setPerkDescription(e.target.value)}
+                placeholder="Join our VIP Club for instant perks and birthday treats."
                 className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
               />
             </label>
-            <label className="space-y-1">
-              <span className="text-xs font-medium text-muted-foreground block">VIP Perk Title</span>
-              <input
-                type="text"
-                required
-                maxLength={160}
-                value={perkTitle}
-                onChange={(e) => setPerkTitle(e.target.value)}
-                placeholder="10% off next visit"
-                className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
-              />
-            </label>
-            <button
-              type="submit"
-              disabled={creating}
-              className="h-9 px-4 rounded-md bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 disabled:opacity-50 cursor-pointer"
-            >
-              {creating ? "Creating..." : "Create Card"}
-            </button>
+            <div className="grid grid-cols-1 sm:grid-cols-[1fr_180px_auto] gap-2.5 items-end">
+              <label className="space-y-1">
+                <span className="text-xs font-medium text-muted-foreground block">
+                  Terms &amp; Conditions <span className="font-normal opacity-80">(optional)</span>
+                </span>
+                <input
+                  type="text"
+                  maxLength={1000}
+                  value={termsText}
+                  onChange={(e) => setTermsText(e.target.value)}
+                  placeholder="Valid dine-in only. One per guest."
+                  className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-xs font-medium text-muted-foreground block">
+                  Custom Slug <span className="font-normal opacity-80">(optional)</span>
+                </span>
+                <input
+                  type="text"
+                  maxLength={48}
+                  value={customCode}
+                  onChange={(e) => setCustomCode(e.target.value.toLowerCase())}
+                  placeholder="kings-table-1"
+                  className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm font-mono"
+                />
+              </label>
+              <button
+                type="submit"
+                disabled={creating}
+                className="h-9 px-4 rounded-md bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 disabled:opacity-50 cursor-pointer"
+              >
+                {creating ? "Creating..." : "Create Card"}
+              </button>
+            </div>
           </form>
 
           <div className="space-y-2">
@@ -196,14 +258,24 @@ export function QrCardsModal({ workspace, onClose, onChanged }: Props) {
                         Scans: {card.scanCount} · Subscribers: {card._count.subscribers} · Vouchers: {card._count.vouchers}
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => handleCopy(card)}
-                      className="h-8 px-2.5 rounded-md border border-border hover:bg-accent flex items-center gap-1.5 shrink-0 cursor-pointer"
-                    >
-                      {copiedId === card.id ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                      <span>{copiedId === card.id ? "Copied" : "Copy Link"}</span>
-                    </button>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <a
+                        href={card.publicUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="h-8 px-2.5 rounded-md border border-border hover:bg-accent inline-flex items-center text-xs font-medium"
+                      >
+                        Preview
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => handleCopy(card)}
+                        className="h-8 px-2.5 rounded-md border border-border hover:bg-accent flex items-center gap-1.5 cursor-pointer"
+                      >
+                        {copiedId === card.id ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                        <span>{copiedId === card.id ? "Copied" : "Copy Link"}</span>
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
