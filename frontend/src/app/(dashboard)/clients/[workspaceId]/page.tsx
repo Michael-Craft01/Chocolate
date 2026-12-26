@@ -13,7 +13,17 @@ import { ConnectWhatsAppModal } from "@/components/admin/ConnectWhatsAppModal";
 import { TestSendModal } from "@/components/admin/TestSendModal";
 import type { QrCodeRow, WhatsAppAccountRow, WorkspaceRow } from "@/components/admin/types";
 
-type TabKey = "microsite" | "cards" | "vip" | "whatsapp";
+type TabKey = "microsite" | "cards" | "vip" | "whatsapp" | "campaigns";
+
+interface ClientCampaignRow {
+  id: string;
+  name: string;
+  status: "ACTIVE" | "PAUSED" | "EXHAUSTED" | string;
+  audienceSource: "DISCOVERY_ONLY" | "VIP_ONLY" | "BOTH" | string;
+  locations: string[];
+  industries: string[];
+  _count?: { leads: number; outboundMessages?: number };
+}
 
 interface WorkspaceDetail extends WorkspaceRow {
   qrCodes: QrCodeRow[];
@@ -72,10 +82,10 @@ const STATUS_PILL_CLASSES: Record<string, string> = {
 };
 
 const THEME_LABELS: Record<string, string> = {
-  crisp_orange: "Crisp White + Orange",
-  warm_cream: "Warm Cream",
-  noir_gold: "Noir Gold",
-  emerald_bistro: "Emerald Bistro",
+  crisp_orange: "Classic Editorial",
+  warm_cream: "Maison Cream",
+  noir_gold: "Noir & Gold",
+  emerald_bistro: "Botanical Bistro",
 };
 
 const MONTHS = ["", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -100,10 +110,16 @@ export default function ClientWorkspaceHubPage() {
   const [manualVoucherCode, setManualVoucherCode] = useState("");
   const [redeemingCode, setRedeemingCode] = useState<string | null>(null);
 
+  // Campaigns state
+  const [clientCampaigns, setClientCampaigns] = useState<ClientCampaignRow[]>([]);
+  const [campaignsLoading, setCampaignsLoading] = useState(false);
+
   // Modal state
   const [micrositeTab, setMicrositeTab] = useState<VenueMicrositeTab | null>(null);
   const [connectWaOpen, setConnectWaOpen] = useState(false);
   const [testSendAccount, setTestSendAccount] = useState<WhatsAppAccountRow | null>(null);
+  const [savingLimits, setSavingLimits] = useState(false);
+  const [savingAccountId, setSavingAccountId] = useState<string | null>(null);
 
   const loadWorkspace = useCallback(async () => {
     if (!workspaceId) return;
@@ -148,6 +164,21 @@ export default function ClientWorkspaceHubPage() {
     }
   }, [workspaceId, consentFilter]);
 
+  const loadClientCampaigns = useCallback(async () => {
+    if (!workspaceId) return;
+    setCampaignsLoading(true);
+    try {
+      const rows = await sameOriginJson<ClientCampaignRow[]>(
+        `/api/campaigns?workspaceId=${encodeURIComponent(workspaceId)}`
+      );
+      setClientCampaigns(Array.isArray(rows) ? rows : []);
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Failed to load client campaigns.");
+    } finally {
+      setCampaignsLoading(false);
+    }
+  }, [workspaceId]);
+
   useEffect(() => {
     loadWorkspace();
   }, [loadWorkspace]);
@@ -155,8 +186,23 @@ export default function ClientWorkspaceHubPage() {
   useEffect(() => {
     if (tab === "vip" && workspace) {
       loadVipData();
+    } else if (tab === "campaigns" && workspace) {
+      loadClientCampaigns();
     }
-  }, [tab, workspace, loadVipData]);
+  }, [tab, workspace, loadVipData, loadClientCampaigns]);
+
+  const toggleCampaignStatus = async (campaign: ClientCampaignRow) => {
+    const nextStatus = campaign.status === "ACTIVE" ? "PAUSED" : "ACTIVE";
+    try {
+      await sameOriginJson(`/api/campaigns/${encodeURIComponent(campaign.id)}/status`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      await loadClientCampaigns();
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Failed to update campaign status.");
+    }
+  };
 
   const handleCopy = async (text: string, id: string) => {
     try {
@@ -186,6 +232,68 @@ export default function ClientWorkspaceHubPage() {
     } finally {
       setRedeemingCode(null);
     }
+  };
+
+  const saveWorkspaceLimits = async () => {
+    if (!workspace) return;
+    setSavingLimits(true);
+    try {
+      await sameOriginJson(`/api/admin/workspaces/${encodeURIComponent(workspace.id)}/limits`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          isActive: workspace.isActive,
+          monthlyB2bTarget: Number(workspace.monthlyB2bTarget),
+          dailyLeadLimit: Number(workspace.dailyLeadLimit),
+          leadsPerCycle: Number(workspace.leadsPerCycle),
+          autoDiscoveryEnabled: workspace.autoDiscoveryEnabled,
+        }),
+      });
+      setNotice(`Saved limits for "${workspace.name}".`);
+      await loadWorkspace();
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Failed to save workspace limits.");
+    } finally {
+      setSavingLimits(false);
+    }
+  };
+
+  const saveAccountPacing = async (acc: WhatsAppAccountRow) => {
+    setSavingAccountId(acc.id);
+    try {
+      await sameOriginJson(
+        `/api/admin/whatsapp-accounts/${encodeURIComponent(acc.id)}/pacing`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            dailySendCap: Number(acc.dailySendCap),
+            sendWindowStartHour: Number(acc.sendWindowStartHour),
+            sendWindowEndHour: Number(acc.sendWindowEndHour),
+            minGapMinutes: Number(acc.minGapMinutes),
+            maxGapMinutes: Number(acc.maxGapMinutes),
+            autoSendEnabled: acc.autoSendEnabled,
+          }),
+        }
+      );
+      setNotice(`Saved pacing for ${acc.displayPhoneNumber}.`);
+      await loadWorkspace();
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Failed to save pacing.");
+    } finally {
+      setSavingAccountId(null);
+    }
+  };
+
+  const patchLocalAccount = (accountId: string, patch: Partial<WhatsAppAccountRow>) => {
+    setWorkspace((prev) =>
+      prev
+        ? {
+            ...prev,
+            whatsappAccounts: prev.whatsappAccounts.map((a) =>
+              a.id === accountId ? { ...a, ...patch } : a
+            ),
+          }
+        : prev
+    );
   };
 
   if (loading) {
@@ -230,6 +338,7 @@ export default function ClientWorkspaceHubPage() {
     { key: "microsite", label: "Microsite & Menu" },
     { key: "cards", label: `QR / NFC Cards (${workspace.qrCodes.length})` },
     { key: "vip", label: `VIP Club & Vouchers (${workspace.optedInSubscriberCount})` },
+    { key: "campaigns", label: `Campaigns (${workspace._count.campaigns})` },
     { key: "whatsapp", label: `WhatsApp & Outreach (${workspace.whatsappAccounts.length})` },
   ];
 
@@ -266,6 +375,12 @@ export default function ClientWorkspaceHubPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Link
+              href={`/pipeline?workspaceId=${encodeURIComponent(workspace.id)}`}
+              className="h-9 px-3 rounded-md border border-border bg-background hover:bg-muted text-xs font-medium text-foreground inline-flex items-center transition-colors"
+            >
+              Pipeline & Flags
+            </Link>
             {workspace.primaryQr && (
               <a
                 href={workspace.primaryQr.publicUrl}
@@ -304,6 +419,53 @@ export default function ClientWorkspaceHubPage() {
           </button>
         </div>
       )}
+
+      {/* Auto-hiding 3-Step Client Setup Readiness Bar */}
+      {(() => {
+        const hasMenu = workspace.micrositeSummary.menuItemCount > 0;
+        const hasWhatsApp = workspace.whatsappAccounts.some((a) => a.status === "CONNECTED");
+        const hasCampaign = workspace._count.campaigns > 0;
+        if (hasMenu && hasWhatsApp && hasCampaign) return null;
+        return (
+          <div className="rounded-lg border border-border bg-card p-4 space-y-3">
+            <p className="text-xs font-semibold text-foreground">Quick Setup Checklist</p>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => setTab("microsite")}
+                className={`rounded-md border px-3 py-2 text-left transition-colors cursor-pointer ${
+                  hasMenu
+                    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                    : "border-border bg-background hover:bg-muted text-foreground"
+                }`}
+              >
+                <span className="font-semibold block">{hasMenu ? "Done" : "1."} Add Menu &amp; Photos</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab("whatsapp")}
+                className={`rounded-md border px-3 py-2 text-left transition-colors cursor-pointer ${
+                  hasWhatsApp
+                    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                    : "border-border bg-background hover:bg-muted text-foreground"
+                }`}
+              >
+                <span className="font-semibold block">{hasWhatsApp ? "Done" : "2."} Connect WhatsApp</span>
+              </button>
+              <Link
+                href={`/campaigns/new?workspaceId=${workspace.id}`}
+                className={`rounded-md border px-3 py-2 text-left transition-colors block ${
+                  hasCampaign
+                    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                    : "border-border bg-background hover:bg-muted text-foreground"
+                }`}
+              >
+                <span className="font-semibold block">{hasCampaign ? "Done" : "3."} Launch First Campaign</span>
+              </Link>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* KPI Summary */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -354,140 +516,32 @@ export default function ClientWorkspaceHubPage() {
         ))}
       </div>
 
-      {/* TAB 1: Microsite & Menu */}
+      {/* TAB 1: Microsite & Menu (Inline Full-Width Editor) */}
       {tab === "microsite" && (
-        <div className="rounded-lg border border-border bg-card p-6 space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <h2 className="text-base font-semibold text-foreground">Venue Microsite &amp; Menu</h2>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Customize the mobile-app slideshow, 2-column photo menu, theme, events, and links guests see after scanning.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setMicrositeTab("profile")}
-              className="btn-brand h-9 px-4 rounded-md text-xs font-semibold shrink-0 cursor-pointer"
-            >
-              Edit Website &amp; Photos
-            </button>
-          </div>
-
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
-            <div className="rounded-md border border-border bg-background p-3">
-              <span className="text-muted-foreground block">Theme</span>
-              <span className="font-semibold text-foreground mt-0.5 block">
-                {THEME_LABELS[workspace.micrositeSummary.themePreset] ||
-                  workspace.micrositeSummary.themePreset}
-              </span>
-            </div>
-            <div className="rounded-md border border-border bg-background p-3">
-              <span className="text-muted-foreground block">Hero Slideshow</span>
-              <span className="font-semibold text-foreground mt-0.5 block tabular-nums">
-                {workspace.micrositeSummary.heroImageCount} photo(s)
-              </span>
-            </div>
-            <div className="rounded-md border border-border bg-background p-3">
-              <span className="text-muted-foreground block">Menu Sections</span>
-              <span className="font-semibold text-foreground mt-0.5 block tabular-nums">
-                {workspace.micrositeSummary.menuSectionCount} section(s)
-              </span>
-            </div>
-            <div className="rounded-md border border-border bg-background p-3">
-              <span className="text-muted-foreground block">Events &amp; Specials</span>
-              <span className="font-semibold text-foreground mt-0.5 block tabular-nums">
-                {workspace.micrositeSummary.eventCount} item(s)
-              </span>
-            </div>
-          </div>
-
-          {workspace.micrositeSummary.tagline && (
-            <p className="text-xs text-muted-foreground border-t border-border pt-4">
-              Tagline: <span className="text-foreground">{workspace.micrositeSummary.tagline}</span>
-            </p>
-          )}
-        </div>
+        <VenueMicrositeModal
+          workspace={workspace}
+          initialTab="profile"
+          inline
+          onClose={() => undefined}
+          onSaved={async (name) => {
+            setNotice(`Updated microsite for "${name}".`);
+            await loadWorkspace();
+          }}
+        />
       )}
 
-      {/* TAB 2: QR / NFC Cards */}
+      {/* TAB 2: QR / NFC Cards (Inline VIP & QR Editor) */}
       {tab === "cards" && (
-        <div className="rounded-lg border border-border bg-card p-6 space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <h2 className="text-base font-semibold text-foreground">QR &amp; NFC Table Cards</h2>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Print-ready QR codes and NFC destinations linked to this restaurant&apos;s microsite and VIP welcome perk.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setMicrositeTab("vip_qr")}
-              className="btn-brand h-9 px-4 rounded-md text-xs font-semibold shrink-0 cursor-pointer"
-            >
-              Open VIP &amp; QR
-            </button>
-          </div>
-
-          {workspace.qrCodes.length === 0 ? (
-            <p className="text-xs text-muted-foreground py-6 text-center border border-dashed border-border rounded-md">
-              No QR / NFC cards created yet.
-            </p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-border text-muted-foreground">
-                    <th className="py-2 pr-3 font-medium">Label</th>
-                    <th className="py-2 pr-3 font-medium">Code</th>
-                    <th className="py-2 pr-3 font-medium">Perk</th>
-                    <th className="py-2 pr-3 font-medium text-right">Scans</th>
-                    <th className="py-2 font-medium text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border/70">
-                  {workspace.qrCodes.map((qr) => (
-                    <tr key={qr.id}>
-                      <td className="py-2.5 pr-3 font-medium text-foreground">{qr.label}</td>
-                      <td className="py-2.5 pr-3 font-mono text-muted-foreground">{qr.code}</td>
-                      <td className="py-2.5 pr-3 text-muted-foreground">{qr.perkTitle}</td>
-                      <td className="py-2.5 pr-3 text-right tabular-nums text-foreground">
-                        {qr.scanCount}
-                      </td>
-                      <td className="py-2.5 text-right whitespace-nowrap space-x-2">
-                        <button
-                          type="button"
-                          onClick={() => handleCopy(qr.publicUrl, qr.id)}
-                          className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground cursor-pointer"
-                        >
-                          {copiedId === qr.id ? (
-                            <>
-                              <Check className="h-3.5 w-3.5 text-emerald-500" />
-                              <span>Copied</span>
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="h-3.5 w-3.5" />
-                              <span>Copy URL</span>
-                            </>
-                          )}
-                        </button>
-                        <a
-                          href={qr.publicUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground"
-                        >
-                          <span>Open</span>
-                          <ExternalLink className="h-3 w-3" />
-                        </a>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
+        <VenueMicrositeModal
+          workspace={workspace}
+          initialTab="vip_qr"
+          inline
+          onClose={() => undefined}
+          onSaved={async (name) => {
+            setNotice(`Updated QR & VIP pass for "${name}".`);
+            await loadWorkspace();
+          }}
+        />
       )}
 
       {/* TAB 3: VIP Club & Vouchers */}
@@ -675,87 +729,343 @@ export default function ClientWorkspaceHubPage() {
         </div>
       )}
 
-      {/* TAB 4: WhatsApp & Outreach */}
-      {tab === "whatsapp" && (
+      {/* TAB: Campaigns */}
+      {tab === "campaigns" && (
         <div className="rounded-lg border border-border bg-card p-6 space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-              <h2 className="text-base font-semibold text-foreground">
-                WhatsApp Cloud API &amp; Coexistence Numbers
-              </h2>
+              <h2 className="text-base font-semibold text-foreground">Campaigns</h2>
               <p className="text-xs text-muted-foreground mt-0.5">
-                Each number runs an independent spaced dispatch clock, business-hours window, and daily cap.
+                Launch pre-hydrated B2B discovery and VIP Club campaigns for {workspace.name}.
               </p>
             </div>
-            {isAdmin && (
-              <div className="flex items-center gap-2 shrink-0">
+            <Link
+              href={`/campaigns/new?workspaceId=${workspace.id}`}
+              className="btn-brand h-9 px-4 rounded-md text-xs font-semibold inline-flex items-center shrink-0"
+            >
+              Launch Campaign
+            </Link>
+          </div>
+
+          {campaignsLoading ? (
+            <div className="py-10 text-center">
+              <Loader2 className="h-5 w-5 animate-spin mx-auto text-muted-foreground" />
+            </div>
+          ) : clientCampaigns.length === 0 ? (
+            <p className="text-xs text-muted-foreground py-6 text-center border border-dashed border-border rounded-md">
+              No campaigns launched for this client yet.
+            </p>
+          ) : (
+            <div className="space-y-3">
+              {clientCampaigns.map((c) => (
+                <div
+                  key={c.id}
+                  className="rounded-md border border-border bg-background p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-sm font-semibold text-foreground truncate">
+                        {c.name}
+                      </span>
+                      <span className="rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                        {c.status}
+                      </span>
+                      <span className="rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                        {c.audienceSource === "VIP_ONLY"
+                          ? "VIP Club"
+                          : c.audienceSource === "BOTH"
+                          ? "B2B + VIP Club"
+                          : "B2B Discovery"}
+                      </span>
+                    </div>
+                    <p className="text-xs text-muted-foreground tabular-nums">
+                      Leads: {c._count?.leads ?? 0} · Outbound: {c._count?.outboundMessages ?? 0} ·{" "}
+                      {c.locations.join(", ")}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => toggleCampaignStatus(c)}
+                      className="h-8 px-3 rounded-md border border-border bg-card hover:bg-muted text-xs font-medium text-foreground cursor-pointer"
+                    >
+                      {c.status === "ACTIVE" ? "Pause" : "Resume"}
+                    </button>
+                    <Link
+                      href={`/campaigns/${c.id}/edit`}
+                      className="h-8 px-3 rounded-md border border-border bg-card hover:bg-muted text-xs font-medium text-foreground inline-flex items-center"
+                    >
+                      Edit
+                    </Link>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 4: WhatsApp & Limits */}
+      {tab === "whatsapp" && (
+        <div className="space-y-6">
+          <div className="rounded-lg border border-border bg-card p-6 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <h2 className="text-base font-semibold text-foreground">
+                  WhatsApp Cloud API &amp; Coexistence Numbers
+                </h2>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Each number runs an independent spaced dispatch clock, business-hours window, and daily cap.
+                </p>
+              </div>
+              {isAdmin && (
                 <button
                   type="button"
                   onClick={() => setConnectWaOpen(true)}
-                  className="btn-brand h-9 px-3.5 rounded-md text-xs font-semibold cursor-pointer"
+                  className="btn-brand h-9 px-3.5 rounded-md text-xs font-semibold cursor-pointer shrink-0"
                 >
                   Connect Number
                 </button>
-                <Link
-                  href="/admin"
-                  className="h-9 px-3 rounded-md border border-border bg-background hover:bg-muted text-xs font-medium text-foreground inline-flex items-center"
-                >
-                  Pacing &amp; Limits
-                </Link>
+              )}
+            </div>
+
+            {workspace.whatsappAccounts.length === 0 ? (
+              <p className="text-xs text-muted-foreground py-6 text-center border border-dashed border-border rounded-md">
+                No WhatsApp numbers connected to this workspace yet.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {workspace.whatsappAccounts.map((acc) => (
+                  <div
+                    key={acc.id}
+                    className="rounded-md border border-border bg-background p-4 space-y-3"
+                  >
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-mono text-sm font-semibold text-foreground">
+                            {acc.displayPhoneNumber}
+                          </span>
+                          <span
+                            className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${
+                              STATUS_PILL_CLASSES[acc.status] || STATUS_PILL_CLASSES.DISCONNECTED
+                            }`}
+                          >
+                            {acc.status}
+                          </span>
+                          <span className="rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                            {acc.purpose}
+                          </span>
+                          <span className="rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                            {acc.connectionType}
+                          </span>
+                        </div>
+                        <p className="text-xs text-muted-foreground tabular-nums">
+                          Sent today: {acc.sentToday} / {acc.dailySendCap} · Queued: {acc.queuedCount}
+                          {acc.qualityRating ? ` · Quality: ${acc.qualityRating}` : ""}
+                        </p>
+                      </div>
+
+                      {isAdmin && (
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setTestSendAccount(acc)}
+                            className="h-8 px-3 rounded-md border border-border bg-card hover:bg-muted text-xs font-medium text-foreground cursor-pointer"
+                          >
+                            Test Send
+                          </button>
+                          <button
+                            type="button"
+                            disabled={savingAccountId === acc.id}
+                            onClick={() => saveAccountPacing(acc)}
+                            className="btn-brand h-8 px-3 rounded-md text-xs font-semibold cursor-pointer disabled:opacity-50"
+                          >
+                            {savingAccountId === acc.id ? "Saving..." : "Save Pacing"}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    {isAdmin && (
+                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2 border-t border-border pt-3 text-[11px]">
+                        <label className="space-y-1">
+                          <span className="text-muted-foreground block">Daily Cap</span>
+                          <input
+                            type="number"
+                            min={1}
+                            max={1000}
+                            value={acc.dailySendCap}
+                            onChange={(e) =>
+                              patchLocalAccount(acc.id, { dailySendCap: Number(e.target.value) })
+                            }
+                            className="h-8 w-full rounded border border-input bg-card px-2 text-xs tabular-nums"
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="text-muted-foreground block">Start Hr</span>
+                          <input
+                            type="number"
+                            min={0}
+                            max={23}
+                            value={acc.sendWindowStartHour}
+                            onChange={(e) =>
+                              patchLocalAccount(acc.id, {
+                                sendWindowStartHour: Number(e.target.value),
+                              })
+                            }
+                            className="h-8 w-full rounded border border-input bg-card px-2 text-xs tabular-nums"
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="text-muted-foreground block">End Hr</span>
+                          <input
+                            type="number"
+                            min={1}
+                            max={24}
+                            value={acc.sendWindowEndHour}
+                            onChange={(e) =>
+                              patchLocalAccount(acc.id, {
+                                sendWindowEndHour: Number(e.target.value),
+                              })
+                            }
+                            className="h-8 w-full rounded border border-input bg-card px-2 text-xs tabular-nums"
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="text-muted-foreground block">Min Gap (m)</span>
+                          <input
+                            type="number"
+                            min={1}
+                            max={240}
+                            value={acc.minGapMinutes}
+                            onChange={(e) =>
+                              patchLocalAccount(acc.id, { minGapMinutes: Number(e.target.value) })
+                            }
+                            className="h-8 w-full rounded border border-input bg-card px-2 text-xs tabular-nums"
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="text-muted-foreground block">Max Gap (m)</span>
+                          <input
+                            type="number"
+                            min={1}
+                            max={240}
+                            value={acc.maxGapMinutes}
+                            onChange={(e) =>
+                              patchLocalAccount(acc.id, { maxGapMinutes: Number(e.target.value) })
+                            }
+                            className="h-8 w-full rounded border border-input bg-card px-2 text-xs tabular-nums"
+                          />
+                        </label>
+                        <label className="flex items-center gap-2 self-end h-8 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={acc.autoSendEnabled}
+                            onChange={(e) =>
+                              patchLocalAccount(acc.id, { autoSendEnabled: e.target.checked })
+                            }
+                          />
+                          <span className="text-foreground">Auto-send</span>
+                        </label>
+                      </div>
+                    )}
+                  </div>
+                ))}
               </div>
             )}
           </div>
 
-          {workspace.whatsappAccounts.length === 0 ? (
-            <p className="text-xs text-muted-foreground py-6 text-center border border-dashed border-border rounded-md">
-              No WhatsApp numbers connected to this workspace yet.
-            </p>
-          ) : (
-            <div className="space-y-3">
-              {workspace.whatsappAccounts.map((acc) => (
-                <div
-                  key={acc.id}
-                  className="rounded-md border border-border bg-background p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                >
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-mono text-sm font-semibold text-foreground">
-                        {acc.displayPhoneNumber}
-                      </span>
-                      <span
-                        className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${
-                          STATUS_PILL_CLASSES[acc.status] || STATUS_PILL_CLASSES.DISCONNECTED
-                        }`}
-                      >
-                        {acc.status}
-                      </span>
-                      <span className="rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-                        {acc.purpose}
-                      </span>
-                      <span className="rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-                        {acc.connectionType}
-                      </span>
-                    </div>
-                    <p className="text-xs text-muted-foreground tabular-nums">
-                      Sent today: {acc.sentToday} / {acc.dailySendCap} · Queued: {acc.queuedCount} ·
-                      Window: {String(acc.sendWindowStartHour).padStart(2, "0")}:00–
-                      {String(acc.sendWindowEndHour).padStart(2, "0")}:00 · Gap:{" "}
-                      {acc.minGapMinutes}–{acc.maxGapMinutes} min
-                      {acc.qualityRating ? ` · Quality: ${acc.qualityRating}` : ""}
-                    </p>
-                  </div>
-
-                  {isAdmin && (
-                    <button
-                      type="button"
-                      onClick={() => setTestSendAccount(acc)}
-                      className="h-8 px-3 rounded-md border border-border bg-card hover:bg-muted text-xs font-medium text-foreground cursor-pointer shrink-0"
-                    >
-                      Test Send
-                    </button>
-                  )}
+          {isAdmin && (
+            <div className="rounded-lg border border-border bg-card p-6 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-semibold text-foreground">Workspace Limits</h3>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Control discovery targets and active status for {workspace.name}.
+                  </p>
                 </div>
-              ))}
+                <button
+                  type="button"
+                  disabled={savingLimits}
+                  onClick={saveWorkspaceLimits}
+                  className="btn-brand h-8 px-3.5 rounded-md text-xs font-semibold cursor-pointer disabled:opacity-50 shrink-0"
+                >
+                  {savingLimits ? "Saving..." : "Save Limits"}
+                </button>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
+                <label className="space-y-1">
+                  <span className="text-muted-foreground block">Monthly Target</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={10000}
+                    value={workspace.monthlyB2bTarget}
+                    onChange={(e) =>
+                      setWorkspace((prev) =>
+                        prev ? { ...prev, monthlyB2bTarget: Number(e.target.value) } : prev
+                      )
+                    }
+                    className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs tabular-nums"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-muted-foreground block">Daily Lead Limit</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={500}
+                    value={workspace.dailyLeadLimit}
+                    onChange={(e) =>
+                      setWorkspace((prev) =>
+                        prev ? { ...prev, dailyLeadLimit: Number(e.target.value) } : prev
+                      )
+                    }
+                    className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs tabular-nums"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-muted-foreground block">Leads / Cycle</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={200}
+                    value={workspace.leadsPerCycle}
+                    onChange={(e) =>
+                      setWorkspace((prev) =>
+                        prev ? { ...prev, leadsPerCycle: Number(e.target.value) } : prev
+                      )
+                    }
+                    className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs tabular-nums"
+                  />
+                </label>
+                <label className="flex items-center gap-2 self-end h-9 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={workspace.isActive}
+                    onChange={(e) =>
+                      setWorkspace((prev) =>
+                        prev ? { ...prev, isActive: e.target.checked } : prev
+                      )
+                    }
+                  />
+                  <span className="text-foreground">Active</span>
+                </label>
+                <label className="flex items-center gap-2 self-end h-9 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={workspace.autoDiscoveryEnabled}
+                    onChange={(e) =>
+                      setWorkspace((prev) =>
+                        prev ? { ...prev, autoDiscoveryEnabled: e.target.checked } : prev
+                      )
+                    }
+                  />
+                  <span className="text-foreground">Auto-discover</span>
+                </label>
+              </div>
             </div>
           )}
         </div>

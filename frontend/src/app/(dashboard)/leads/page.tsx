@@ -125,6 +125,7 @@ export default function LeadsPage() {
   const [expandedDays, setExpandedDays] = useState<Set<string>>(new Set());
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCampaignId, setSelectedCampaignId] = useState<string>("ALL");
+  const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string>("ALL");
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState<PaginationMeta>({ page: 1, totalPages: 1, totalLeads: 0 });
   const [showExportOptions, setShowExportOptions] = useState(false);
@@ -182,7 +183,7 @@ export default function LeadsPage() {
       if (fetchedLeads.length > 0 && !selectedLeadId) {
         const initialFiltered = fetchedLeads.filter(l => {
           const matchesStatus = showContactedOnly ? l.status === 'CONTACTED' : l.status !== 'CONTACTED';
-          const matchesEmail = showEmailsOnly ? Boolean(l.business.email) : true;
+          const matchesEmail = showEmailsOnly ? Boolean(l.business.phone) : true;
           const leadSize = String(l.business.companySize || 'Small').toUpperCase();
           const matchesSize = selectedSize === "ALL" ? true : leadSize === selectedSize;
           return matchesStatus && matchesEmail && matchesSize;
@@ -213,15 +214,40 @@ export default function LeadsPage() {
   const contactedCount = useMemo(() => leads.filter(l => l.status === 'CONTACTED').length, [leads]);
   const activeCount = useMemo(() => leads.filter(l => l.status !== 'CONTACTED').length, [leads]);
 
+  const workspaceOptions = useMemo(
+    () =>
+      Array.from(
+        new Map(
+          campaigns
+            .filter(
+              (c): c is Campaign & { workspace: { id: string; name: string; slug: string } } =>
+                Boolean(c.workspace?.id)
+            )
+            .map((c) => [c.workspace.id, c.workspace])
+        ).values()
+      ).sort((a, b) => a.name.localeCompare(b.name)),
+    [campaigns]
+  );
+
+  const campaignWorkspaceMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of campaigns) {
+      if (c.workspaceId) map.set(c.id, c.workspaceId);
+    }
+    return map;
+  }, [campaigns]);
+
   const displayedLeads = useMemo(() => {
     return leads.filter(l => {
       const matchesStatus = showContactedOnly ? l.status === 'CONTACTED' : l.status !== 'CONTACTED';
-      const matchesEmail = showEmailsOnly ? Boolean(l.business.email) : true;
+      const matchesPhone = showEmailsOnly ? Boolean(l.business.phone) : true;
+      const matchesWorkspace =
+        selectedWorkspaceId === "ALL" || campaignWorkspaceMap.get(l.campaignId || "") === selectedWorkspaceId;
       const leadSize = String(l.business.companySize || 'Small').toUpperCase();
       const matchesSize = selectedSize === "ALL" ? true : leadSize === selectedSize;
-      return matchesStatus && matchesEmail && matchesSize;
+      return matchesStatus && matchesPhone && matchesWorkspace && matchesSize;
     });
-  }, [leads, showContactedOnly, showEmailsOnly, selectedSize]);
+  }, [leads, showContactedOnly, showEmailsOnly, selectedSize, selectedWorkspaceId, campaignWorkspaceMap]);
 
   const filteredLeads = useMemo(() => {
     if (!searchQuery) return displayedLeads;
@@ -316,7 +342,7 @@ export default function LeadsPage() {
         
         // If we are currently in "Active" view, auto-advance selection
         if (!showContactedOnly) {
-          const remainingActive = updated.filter(l => l.status !== 'CONTACTED' && (showEmailsOnly ? Boolean(l.business.email) : true) && (selectedSize === "ALL" ? true : String(l.business.companySize || 'Small').toUpperCase() === selectedSize));
+          const remainingActive = updated.filter(l => l.status !== 'CONTACTED' && (showEmailsOnly ? Boolean(l.business.phone) : true) && (selectedSize === "ALL" ? true : String(l.business.companySize || 'Small').toUpperCase() === selectedSize));
           if (remainingActive.length > 0) {
             const currentIndex = prev.findIndex(l => l.id === id);
             const nextSelect = remainingActive[Math.min(currentIndex, remainingActive.length - 1)];
@@ -357,7 +383,7 @@ export default function LeadsPage() {
         
         // If we are currently in "Contacted" view, auto-advance selection
         if (showContactedOnly) {
-          const remainingContacted = updated.filter(l => l.status === 'CONTACTED' && (showEmailsOnly ? Boolean(l.business.email) : true) && (selectedSize === "ALL" ? true : String(l.business.companySize || 'Small').toUpperCase() === selectedSize));
+          const remainingContacted = updated.filter(l => l.status === 'CONTACTED' && (showEmailsOnly ? Boolean(l.business.phone) : true) && (selectedSize === "ALL" ? true : String(l.business.companySize || 'Small').toUpperCase() === selectedSize));
           if (remainingContacted.length > 0) {
             const currentIndex = prev.findIndex(l => l.id === id);
             const nextSelect = remainingContacted[Math.min(currentIndex, remainingContacted.length - 1)];
@@ -395,7 +421,7 @@ export default function LeadsPage() {
       setLeads(prev => {
         const updated = prev.map(l => l.id === id ? { ...l, status: result.status } : l);
         if (result.status === 'CONTACTED' && !showContactedOnly) {
-          const remainingActive = updated.filter(l => l.status !== 'CONTACTED' && (showEmailsOnly ? Boolean(l.business.email) : true) && (selectedSize === "ALL" ? true : String(l.business.companySize || 'Small').toUpperCase() === selectedSize));
+          const remainingActive = updated.filter(l => l.status !== 'CONTACTED' && (showEmailsOnly ? Boolean(l.business.phone) : true) && (selectedSize === "ALL" ? true : String(l.business.companySize || 'Small').toUpperCase() === selectedSize));
           if (remainingActive.length > 0) {
             const currentIndex = prev.findIndex(l => l.id === id);
             const nextSelect = remainingActive[Math.min(currentIndex, remainingActive.length - 1)];
@@ -443,7 +469,7 @@ export default function LeadsPage() {
       setLeads(prev => {
         const updated = prev.map(l => l.id === id ? { ...l, status: result.status } : l);
         if (result.status === 'CONTACTED' && !showContactedOnly) {
-          const remainingActive = updated.filter(l => l.status !== 'CONTACTED' && (showEmailsOnly ? Boolean(l.business.email) : true) && (selectedSize === "ALL" ? true : String(l.business.companySize || 'Small').toUpperCase() === selectedSize));
+          const remainingActive = updated.filter(l => l.status !== 'CONTACTED' && (showEmailsOnly ? Boolean(l.business.phone) : true) && (selectedSize === "ALL" ? true : String(l.business.companySize || 'Small').toUpperCase() === selectedSize));
           if (remainingActive.length > 0) {
             const currentIndex = prev.findIndex(l => l.id === id);
             const nextSelect = remainingActive[Math.min(currentIndex, remainingActive.length - 1)];
@@ -541,7 +567,7 @@ export default function LeadsPage() {
     // Automatically select the first lead in the new list view
     const nextFilteredList = leads.filter(l => {
       const matchesStatus = contactedMode ? l.status === 'CONTACTED' : l.status !== 'CONTACTED';
-      const matchesEmail = showEmailsOnly ? Boolean(l.business.email) : true;
+      const matchesEmail = showEmailsOnly ? Boolean(l.business.phone) : true;
       const leadSize = String(l.business.companySize || 'Small').toUpperCase();
       const matchesSize = selectedSize === "ALL" ? true : leadSize === selectedSize;
       return matchesStatus && matchesEmail && matchesSize;
@@ -659,7 +685,7 @@ export default function LeadsPage() {
                 </button>
               </div>
 
-              {/* Email Toggle Button */}
+              {/* WhatsApp / Phone Toggle Button */}
               <button
                 onClick={() => {
                   const nextMode = !showEmailsOnly;
@@ -668,10 +694,12 @@ export default function LeadsPage() {
                   // Automatically select the first lead in the new list view that matches the criteria
                   const nextFilteredList = leads.filter(l => {
                     const matchesStatus = showContactedOnly ? l.status === 'CONTACTED' : l.status !== 'CONTACTED';
-                    const matchesEmail = nextMode ? Boolean(l.business.email) : true;
+                    const matchesPhone = nextMode ? Boolean(l.business.phone) : true;
+                    const matchesWorkspace =
+                      selectedWorkspaceId === "ALL" || campaignWorkspaceMap.get(l.campaignId || "") === selectedWorkspaceId;
                     const leadSize = String(l.business.companySize || 'Small').toUpperCase();
                     const matchesSize = selectedSize === "ALL" ? true : leadSize === selectedSize;
-                    return matchesStatus && matchesEmail && matchesSize;
+                    return matchesStatus && matchesPhone && matchesWorkspace && matchesSize;
                   });
                   if (nextFilteredList.length > 0) {
                     setSelectedLeadId(nextFilteredList[0].id);
@@ -686,16 +714,16 @@ export default function LeadsPage() {
                     ? "bg-primary/10 border-primary/30 text-primary hover:bg-primary/20"
                     : "bg-card border-card-border text-foreground hover:border-card-hover-border hover:text-primary"
                 }`}
-                title={showEmailsOnly ? "Show All Leads" : "Show Only Leads with Emails"}
+                title={showEmailsOnly ? "Show All Leads" : "Show Only Leads with WhatsApp / Phone"}
               >
-                <Mail className={`h-3.5 w-3.5 transition-transform duration-200 ${showEmailsOnly ? "scale-110 text-primary" : "text-muted-foreground group-hover:text-primary"}`} />
-                <span className="font-semibold">Has Email</span>
+                <Phone className={`h-3.5 w-3.5 transition-transform duration-200 ${showEmailsOnly ? "scale-110 text-primary" : "text-muted-foreground group-hover:text-primary"}`} />
+                <span className="font-semibold">Has WhatsApp / Phone</span>
                 <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold transition-all ${
                   showEmailsOnly 
                     ? "bg-primary/20 text-primary" 
                     : "bg-muted text-muted-foreground group-hover:bg-primary/15 group-hover:text-primary"
                 }`}>
-                  {leads.filter(l => (showContactedOnly ? l.status === 'CONTACTED' : l.status !== 'CONTACTED') && l.business.email).length}
+                  {leads.filter(l => (showContactedOnly ? l.status === 'CONTACTED' : l.status !== 'CONTACTED') && Boolean(l.business.phone)).length}
                 </span>
               </button>
             </div>
@@ -719,7 +747,7 @@ export default function LeadsPage() {
                   // Automatically select the first lead in the new list view that matches the criteria
                   const nextFilteredList = leads.filter(l => {
                     const matchesStatus = showContactedOnly ? l.status === 'CONTACTED' : l.status !== 'CONTACTED';
-                    const matchesEmail = showEmailsOnly ? Boolean(l.business.email) : true;
+                    const matchesEmail = showEmailsOnly ? Boolean(l.business.phone) : true;
                     const leadSize = String(l.business.companySize || 'Small').toUpperCase();
                     const matchesSize = nextSize === "ALL" ? true : leadSize === nextSize;
                     return matchesStatus && matchesEmail && matchesSize;
@@ -734,22 +762,42 @@ export default function LeadsPage() {
                 }}
               />
 
+              {/* Client Workspace Filter */}
+              {workspaceOptions.length > 0 && (
+                <NeuralDropdown
+                  icon={<Building2 className="h-3.5 w-3.5" />}
+                  options={[
+                    { value: "ALL", label: "All Clients" },
+                    ...workspaceOptions.map((w) => ({ value: w.id, label: w.name })),
+                  ]}
+                  value={selectedWorkspaceId}
+                  onChange={(val) => {
+                    setSelectedWorkspaceId(val);
+                    setSelectedCampaignId("ALL");
+                    setPage(1);
+                  }}
+                />
+              )}
+
               {/* Campaign filter */}
               <NeuralDropdown
                 icon={<Filter className="h-3.5 w-3.5" />}
                 options={[
                   { value: "ALL", label: "All Campaigns" },
-                  ...campaigns.map(c => ({ value: c.id, label: c.name }))
+                  ...campaigns
+                    .filter((c) => selectedWorkspaceId === "ALL" || c.workspaceId === selectedWorkspaceId)
+                    .map(c => ({ value: c.id, label: c.name }))
                 ]}
                 value={selectedCampaignId}
                 onChange={val => { setSelectedCampaignId(val); setPage(1); }}
               />
 
               {/* Clear Filters Button if any filters are active */}
-              {(selectedSize !== "ALL" || selectedCampaignId !== "ALL" || showEmailsOnly) && (
+              {(selectedSize !== "ALL" || selectedCampaignId !== "ALL" || selectedWorkspaceId !== "ALL" || showEmailsOnly) && (
                 <button
                   onClick={() => {
                     setSelectedSize("ALL");
+                    setSelectedWorkspaceId("ALL");
                     setSelectedCampaignId("ALL");
                     setShowEmailsOnly(false);
                     setPage(1);

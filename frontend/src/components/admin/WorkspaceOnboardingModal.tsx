@@ -9,7 +9,7 @@ interface Props {
   defaultOwnerId: string;
   defaultOwnerEmail: string | null;
   onClose: () => void;
-  onCreated: (workspaceName: string) => Promise<void> | void;
+  onCreated: (workspaceName: string, workspaceId?: string) => Promise<void> | void;
 }
 
 function slugifyName(value: string): string {
@@ -37,6 +37,8 @@ export function WorkspaceOnboardingModal({
   const [countryCode, setCountryCode] = useState("ZW");
   const [googleReviewUrl, setGoogleReviewUrl] = useState("");
   const [defaultPerkTitle, setDefaultPerkTitle] = useState("");
+  const [address, setAddress] = useState("");
+  const [tagline, setTagline] = useState("");
   const [monthlyB2bTarget, setMonthlyB2bTarget] = useState(200);
   const [dailyLeadLimit, setDailyLeadLimit] = useState(20);
   const [leadsPerCycle, setLeadsPerCycle] = useState(10);
@@ -66,7 +68,7 @@ export function WorkspaceOnboardingModal({
         ? { ownerEmail: trimmedOwner.toLowerCase() }
         : { ownerId: trimmedOwner };
 
-      await sameOriginJson("/api/admin/workspaces", {
+      const created = await sameOriginJson<{ id?: string }>("/api/admin/workspaces", {
         method: "POST",
         body: JSON.stringify({
           ...ownerPayload,
@@ -77,6 +79,8 @@ export function WorkspaceOnboardingModal({
           countryCode: countryCode.trim().toUpperCase() || "ZW",
           googleReviewUrl: googleReviewUrl.trim() || null,
           defaultPerkTitle: defaultPerkTitle.trim() || null,
+          address: address.trim() || null,
+          tagline: tagline.trim() || null,
           monthlyB2bTarget: Number(monthlyB2bTarget),
           dailyLeadLimit: Number(dailyLeadLimit),
           leadsPerCycle: Number(leadsPerCycle),
@@ -88,7 +92,9 @@ export function WorkspaceOnboardingModal({
       setSlugTouched(false);
       setGoogleReviewUrl("");
       setDefaultPerkTitle("");
-      await onCreated(createdName);
+      setAddress("");
+      setTagline("");
+      await onCreated(createdName, created?.id);
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create workspace.");
@@ -248,6 +254,36 @@ export function WorkspaceOnboardingModal({
                 max={200}
                 value={leadsPerCycle}
                 onChange={(e) => setLeadsPerCycle(Number(e.target.value))}
+                className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
+              />
+            </label>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label className="space-y-1">
+              <span className="text-xs font-medium text-muted-foreground block">
+                Venue Address / Suburb (optional)
+              </span>
+              <input
+                type="text"
+                maxLength={240}
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                placeholder="Sam Levy's Village, Borrowdale, Harare"
+                className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
+              />
+            </label>
+
+            <label className="space-y-1">
+              <span className="text-xs font-medium text-muted-foreground block">
+                Tagline (optional)
+              </span>
+              <input
+                type="text"
+                maxLength={160}
+                value={tagline}
+                onChange={(e) => setTagline(e.target.value)}
+                placeholder="Wood-fired grill & cocktails"
                 className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
               />
             </label>

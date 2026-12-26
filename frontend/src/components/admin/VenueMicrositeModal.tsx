@@ -33,6 +33,7 @@ interface VenueQrCardSummary {
 interface Props {
   workspace: WorkspaceRow | null;
   initialTab?: VenueMicrositeTab;
+  inline?: boolean;
   onClose: () => void;
   onSaved: (workspaceName: string) => Promise<void> | void;
 }
@@ -76,6 +77,7 @@ function safeThumbSrc(url: string | null | undefined): string | null {
 export function VenueMicrositeModal({
   workspace,
   initialTab = "profile",
+  inline = false,
   onClose,
   onSaved,
 }: Props) {
@@ -153,12 +155,13 @@ export function VenueMicrositeModal({
     if (!workspace) return;
     setTab(initialTab);
     loadMicrosite();
+    if (inline) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [workspace, initialTab, loadMicrosite, onClose]);
+  }, [workspace, initialTab, inline, loadMicrosite, onClose]);
 
   if (!workspace) return null;
 
@@ -404,31 +407,32 @@ export function VenueMicrositeModal({
     }
   };
 
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Venue Microsite Portal"
-      onClick={onClose}
-    >
+  const innerCard = (
       <div
-        className="w-full max-w-4xl rounded-xl border border-border bg-card text-foreground shadow-2xl max-h-[90vh] flex flex-col overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
+        className={
+          inline
+            ? "w-full rounded-lg border border-border bg-card text-foreground flex flex-col overflow-hidden"
+            : "w-full max-w-4xl rounded-xl border border-border bg-card text-foreground shadow-2xl max-h-[90vh] flex flex-col overflow-hidden"
+        }
+        onClick={inline ? undefined : (e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-border px-5 py-4 shrink-0">
           <div>
-            <h2 className="text-base font-bold">Venue Website Portal</h2>
+            <h2 className="text-base font-bold">
+              {inline ? "Microsite & Menu Editor" : "Venue Website Portal"}
+            </h2>
             <p className="text-xs text-muted-foreground mt-0.5">{workspace.name}</p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-accent cursor-pointer"
-            aria-label="Close"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          {!inline && (
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-accent cursor-pointer"
+              aria-label="Close"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
         </div>
 
         <div className="flex items-center gap-1 border-b border-border px-5 py-2 overflow-x-auto shrink-0 bg-muted/30">
@@ -1181,13 +1185,15 @@ export function VenueMicrositeModal({
           </div>
 
           <div className="flex items-center justify-end gap-2 border-t border-border px-5 py-3.5 shrink-0 bg-card">
-            <button
-              type="button"
-              onClick={onClose}
-              className="h-9 px-3 rounded-md border border-border text-xs font-medium hover:bg-accent cursor-pointer"
-            >
-              Close
-            </button>
+            {!inline && (
+              <button
+                type="button"
+                onClick={onClose}
+                className="h-9 px-3 rounded-md border border-border text-xs font-medium hover:bg-accent cursor-pointer"
+              >
+                Close
+              </button>
+            )}
             <button
               type="submit"
               disabled={saving || loading}
@@ -1198,6 +1204,19 @@ export function VenueMicrositeModal({
           </div>
         </form>
       </div>
+  );
+
+  if (inline) return innerCard;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Venue Microsite Portal"
+      onClick={onClose}
+    >
+      {innerCard}
     </div>
   );
 }

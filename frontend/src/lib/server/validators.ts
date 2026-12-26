@@ -70,6 +70,8 @@ export interface CreateWorkspaceInput {
   googleReviewUrl: string | null;
   defaultPerkTitle: string | null;
   defaultPerkTerms: string | null;
+  address: string | null;
+  tagline: string | null;
   monthlyB2bTarget: number;
   dailyLeadLimit: number;
   leadsPerCycle: number;
@@ -117,6 +119,12 @@ export function validateCreateWorkspace(raw: Record<string, unknown>): Validatio
   const defaultPerkTerms = raw.defaultPerkTerms === undefined || raw.defaultPerkTerms === null
     ? null
     : asTrimmedString(raw.defaultPerkTerms)?.slice(0, 1000) || null;
+  const address = raw.address === undefined || raw.address === null
+    ? null
+    : asTrimmedString(raw.address)?.slice(0, 240) || null;
+  const tagline = raw.tagline === undefined || raw.tagline === null
+    ? null
+    : asTrimmedString(raw.tagline)?.slice(0, 160) || null;
 
   const monthlyB2bTarget = raw.monthlyB2bTarget === undefined ? 200 : asIntInRange(raw.monthlyB2bTarget, 0, 10_000);
   if (monthlyB2bTarget === undefined) return { ok: false, error: 'monthlyB2bTarget must be an integer between 0 and 10000' };
@@ -143,6 +151,8 @@ export function validateCreateWorkspace(raw: Record<string, unknown>): Validatio
       googleReviewUrl: reviewCheck.value ?? null,
       defaultPerkTitle,
       defaultPerkTerms,
+      address,
+      tagline,
       monthlyB2bTarget,
       dailyLeadLimit,
       leadsPerCycle,

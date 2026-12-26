@@ -6,7 +6,6 @@ import {
   Compass,
   Shield,
   Zap,
-  Settings,
   Home,
   X,
   ChevronRight,
@@ -71,7 +70,6 @@ export function CommandPalette() {
             { name: "Campaigns", href: "/campaigns", icon: Compass },
             { name: "New Campaign", href: "/campaigns/new", icon: Zap },
             { name: "Leads", href: "/leads", icon: Shield },
-            { name: "Settings", href: "/settings", icon: Settings },
             { name: "Operations", href: "/admin", icon: SlidersHorizontal },
           ]
         : [{ name: "My Venue", href: "/clients", icon: Store }],

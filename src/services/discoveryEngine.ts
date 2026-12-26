@@ -9,6 +9,7 @@ import { cleanupDatabase } from './databaseCleanup.js';
 import { contactExtractor } from './contactExtractor.js';
 import { buildContactBundle, hasUsableContactRoute } from './contactIntelligence.js';
 import { withRetry, sleep } from '../lib/utils.js';
+import { scorePooledBusinessMatch } from '../lib/businessPoolHelpers.js';
 
 function normalizeWebsite(url?: string | null) {
     if (!url) return null;
@@ -142,39 +143,176 @@ async function syncLeadToDb(business: any, enrichment: any, campaign: any, sweep
     });
 }
 
-// ── Tier-based runtime budgets (milliseconds per cycle) ──
-const TIER_RUNTIME_MS: Record<string, number> = {
-    FREE: 15 * 60 * 1000,          // 15 minutes
-    STARTER: 45 * 60 * 1000,       // 45 minutes
-    PROFESSIONAL: 90 * 60 * 1000,  // 90 minutes
-    ELITE: 180 * 60 * 1000,        // 180 minutes
-};
-
-function getTierRuntimeMs(tier?: string | null): number {
-    return TIER_RUNTIME_MS[tier?.toUpperCase() ?? 'FREE'] ?? TIER_RUNTIME_MS['FREE']!;
-}
-
-// ── Tier-based zero-yield patience (rounds with 0 new leads before aborting) ──
-const TIER_ZERO_YIELD_ROUNDS: Record<string, number> = {
-    FREE: 2,
-    STARTER: 3,
-    PROFESSIONAL: 5,
-    ELITE: 8,
-};
-
-function getZeroYieldRounds(tier?: string | null): number {
-    return TIER_ZERO_YIELD_ROUNDS[tier?.toUpperCase() ?? 'FREE'] ?? 3;
-}
+// ── Agency discovery runtime budgets ──
+const DEFAULT_CYCLE_RUNTIME_MS = 45 * 60 * 1000; // 45 minutes per cycle
+const DEFAULT_ZERO_YIELD_ROUNDS = 4;
 
 // ── Scraper card limit per query — matches scroll capacity ──
 const CARD_LIMIT = 40;
 
+async function enrichAndSaveCandidate(
+    business: any,
+    campaign: any,
+    user: { id: string; leadsFoundToday: number; dailyLimit: number },
+    sweepId?: string,
+    sweepDate?: Date,
+    cycleRunId?: string,
+    skipWebsiteExtraction = false
+): Promise<boolean> {
+    let visualIntel: Buffer | null = null;
+    business.website = normalizeWebsite(business.website);
+    if (business.email) business.email = String(business.email).trim().toLowerCase();
+
+    if (!skipWebsiteExtraction && business.website) {
+        try {
+            const deepData = await withRetry(
+                () => contactExtractor.extract(business.website!),
+                { retries: 2, delay: 1000, factor: 1.5, taskName: `Extract: ${business.name}` }
+            );
+            business.email = business.email || deepData.email;
+            business.phone = business.phone || deepData.phone;
+            business.contactPages = Array.from(new Set([...(business.contactPages || []), ...(deepData.contactPages || [])]));
+            business.socialProfiles = Array.from(new Set([...(business.socialProfiles || []), ...(deepData.socialProfiles || [])]));
+            business.decisionMakers = [...(business.decisionMakers || []), ...(deepData.decisionMakers || [])].slice(0, 8);
+            visualIntel = deepData.screenshot || null;
+        } catch {
+            logger.warn(`[EXTRACT] Contact extraction failed for ${business.name} after retries.`);
+        }
+    }
+
+    const contactBundle = buildContactBundle(business);
+    business.contactStatus = contactBundle.contactStatus;
+    business.bestContactChannel = contactBundle.bestContactChannel;
+    business.contactConfidence = contactBundle.contactConfidence;
+    business.contactEvidence = contactBundle.contactEvidence;
+
+    if (!hasUsableContactRoute(contactBundle)) {
+        logger.warn(`[QUALITY CONTROL] Skipping ${business.name} - No usable contact route found.`);
+        return false;
+    }
+
+    const telemetry = [
+        business.address || '',
+        business.website || 'No Site',
+        `Contact status: ${contactBundle.contactStatus}`,
+        `Best channel: ${contactBundle.bestContactChannel || 'unknown'}`,
+        `Evidence: ${contactBundle.contactEvidence.join(', ')}`,
+    ].join(' | ');
+
+    let enrichment;
+    try {
+        enrichment = await withRetry(
+            () => aiService.enrichLead(business.name, business.category ?? undefined, {
+                productDescription: campaign.productDescription,
+                targetPainPoints: campaign.targetPainPoints
+            }, telemetry, visualIntel),
+            { retries: 2, delay: 1000, factor: 2, taskName: `AI Enrich: ${business.name}` }
+        );
+    } catch {
+        logger.warn(`[FALLBACK] AI Enrichment failed for ${business.name}. Using raw data.`);
+        enrichment = {
+            brandName: business.name,
+            industry: business.category || 'General',
+            painPoint: 'efficiency',
+            companySize: 'Small'
+        };
+    }
+
+    const targetSize = campaign.targetBusinessSize || 'ANY';
+    const leadSize = String(enrichment.companySize || 'Small').toUpperCase();
+    const isMatch =
+        targetSize === 'ANY' ||
+        (targetSize === 'SMALL' && leadSize === 'SMALL') ||
+        (targetSize === 'MEDIUM' && (leadSize === 'SMALL' || leadSize === 'MEDIUM')) ||
+        (targetSize === 'LARGE' && (leadSize === 'MEDIUM' || leadSize === 'LARGE'));
+
+    if (!isMatch) {
+        logger.info(`[SILENT DISCARD] Skipping lead ${business.name} - qualified size is ${leadSize} but campaign targets ${targetSize}.`);
+        return false;
+    }
+
+    const result = await syncLeadToDb(business, enrichment, campaign, sweepId, sweepDate, cycleRunId);
+    if (!result) return false;
+
+    await prisma.user.update({ where: { id: user.id }, data: { leadsFoundToday: { increment: 1 } } });
+    user.leadsFoundToday++;
+    await sleep(4000);
+    return true;
+}
+
 export async function processLeadsForQuery(campaign: any, queryData: QueryData, targetCount: number, sweepId?: string, sweepDate?: Date, cycleRunId?: string, cardLimit: number = CARD_LIMIT): Promise<number> {
     let leadsFound = 0;
     try {
-        if (!campaign || campaign.status !== 'ACTIVE') return 0;
-        
-        // Fetch and aggregate from all assigned sources (automatically expanding default to include all 3 platforms)
+        if (!campaign || campaign.status !== 'ACTIVE' || targetCount <= 0) return 0;
+
+        const user = await prisma.user.findUnique({ where: { id: campaign.userId } });
+        if (!user) return 0;
+
+        const effectiveDailyLimit =
+            typeof campaign.workspace?.dailyLeadLimit === 'number' && campaign.workspace.dailyLeadLimit > 0
+                ? campaign.workspace.dailyLeadLimit
+                : user.dailyLimit;
+
+        // 1. Shared Business Directory Pool lookup (reuse already-scraped nearby businesses first)
+        const poolLocation = (queryData.location || campaign.locations?.[0] || '').trim();
+        const poolCandidates = await prisma.business.findMany({
+            where: {
+                leads: { none: { campaignId: campaign.id } },
+                OR: [{ phone: { not: null } }, { email: { not: null } }],
+                ...(poolLocation
+                    ? { address: { contains: poolLocation, mode: 'insensitive' } }
+                    : {}),
+            },
+            take: Math.max(targetCount * 3, 25),
+            orderBy: { updatedAt: 'desc' },
+        });
+
+        const rankedPool = poolCandidates
+            .map((biz) => ({
+                biz,
+                score: scorePooledBusinessMatch(
+                    biz,
+                    queryData.location ? [queryData.location] : campaign.locations || [],
+                    queryData.industry ? [queryData.industry] : campaign.industries || []
+                ),
+            }))
+            .filter((entry) => entry.score > 0)
+            .sort((a, b) => b.score - a.score);
+
+        let reusedFromPool = 0;
+        for (const { biz } of rankedPool) {
+            if (leadsFound >= targetCount) break;
+            if (user.leadsFoundToday >= effectiveDailyLimit && user.role !== 'ADMIN') break;
+
+            const saved = await enrichAndSaveCandidate(
+                { ...biz },
+                campaign,
+                user,
+                sweepId,
+                sweepDate,
+                cycleRunId,
+                true // reuse stored contact details without re-launching Chromium
+            );
+            if (saved) {
+                leadsFound++;
+                reusedFromPool++;
+            }
+        }
+
+        if (reusedFromPool > 0) {
+            logger.info(
+                { campaignId: campaign.id, reusedFromPool, targetCount, location: poolLocation },
+                '[POOL HIT] Reused businesses from shared directory pool'
+            );
+        }
+
+        if (leadsFound >= targetCount) {
+            logger.info(`[POOL HIT] Fulfilled target (${leadsFound}/${targetCount}) from shared directory — skipped browser scrape.`);
+            return leadsFound;
+        }
+
+        // 2. Fall back to live Playwright scraping only for the remaining gap
+        const remainingNeeded = targetCount - leadsFound;
         let businesses: any[] = [];
         let sources = campaign.assignedSources && campaign.assignedSources.length > 0 ? campaign.assignedSources : ['GOOGLE_MAPS'];
         if (sources.length === 1 && sources[0] === 'GOOGLE_MAPS') {
@@ -194,120 +332,38 @@ export async function processLeadsForQuery(campaign: any, queryData: QueryData, 
             }
         }
 
-        if (!businesses || businesses.length === 0) return 0;
+        if (!businesses || businesses.length === 0) return leadsFound;
 
-        // Deduplicate businesses by name & website
         const seenBusinesses = new Set<string>();
-        const uniqueBusinesses = businesses.filter(b => {
+        const uniqueBusinesses = businesses.filter((b) => {
             const key = `${b.name.toLowerCase()}|${normalizeWebsite(b.website) || ''}`;
             if (seenBusinesses.has(key)) return false;
             seenBusinesses.add(key);
             return true;
         });
 
-        const results = uniqueBusinesses;
-
-        const user = await prisma.user.findUnique({ where: { id: campaign.userId } });
-        if (!user) return leadsFound;
-
-        for (const business of results) {
+        let scrapedSaved = 0;
+        for (const business of uniqueBusinesses) {
             try {
-                if (leadsFound >= targetCount) {
-                    logger.info(`🎯 [YIELD LIMIT] Reached target count of ${targetCount} leads. Stopping query batch.`);
+                if (scrapedSaved >= remainingNeeded || leadsFound >= targetCount) {
+                    logger.info(`[YIELD LIMIT] Reached target count of ${targetCount} leads. Stopping query batch.`);
                     break;
                 }
-                if (user.leadsFoundToday >= user.dailyLimit && user.creditBalance <= 0) break;
+                if (user.leadsFoundToday >= effectiveDailyLimit && user.role !== 'ADMIN') break;
 
-                let visualIntel: Buffer | null = null;
-                business.website = normalizeWebsite(business.website);
-                if (business.email) business.email = String(business.email).trim().toLowerCase();
-                
-                // Deep Dive with retry
-                if (business.website) {
-                    try {
-                        const deepData = await withRetry(
-                            () => contactExtractor.extract(business.website!),
-                            { retries: 2, delay: 1000, factor: 1.5, taskName: `Extract: ${business.name}` }
-                        );
-                        business.email = business.email || deepData.email;
-                        business.phone = business.phone || deepData.phone;
-                        business.contactPages = Array.from(new Set([...(business.contactPages || []), ...(deepData.contactPages || [])]));
-                        business.socialProfiles = Array.from(new Set([...(business.socialProfiles || []), ...(deepData.socialProfiles || [])]));
-                        business.decisionMakers = [...(business.decisionMakers || []), ...(deepData.decisionMakers || [])].slice(0, 8);
-                        visualIntel = deepData.screenshot || null;
-                    } catch (e) {
-                        logger.warn(`[HUNGRY] Contact extraction failed for ${business.name} after retries.`);
-                    }
-                }
-
-                const contactBundle = buildContactBundle(business);
-                business.contactStatus = contactBundle.contactStatus;
-                business.bestContactChannel = contactBundle.bestContactChannel;
-                business.contactConfidence = contactBundle.contactConfidence;
-                business.contactEvidence = contactBundle.contactEvidence;
-
-                if (!hasUsableContactRoute(contactBundle)) {
-                    logger.warn(`[QUALITY CONTROL] Skipping ${business.name} - No usable contact route found.`);
-                    continue;
-                }
-
-                const telemetry = [
-                    business.address || '',
-                    business.website || 'No Site',
-                    `Contact status: ${contactBundle.contactStatus}`,
-                    `Best channel: ${contactBundle.bestContactChannel || 'unknown'}`,
-                    `Evidence: ${contactBundle.contactEvidence.join(', ')}`,
-                ].join(' | ');
-                
-                // AI Enrichment with Fallback
-                let enrichment;
-                try {
-                    enrichment = await withRetry(
-                        () => aiService.enrichLead(business.name, business.category ?? undefined, {
-                            productDescription: campaign.productDescription,
-                            targetPainPoints: campaign.targetPainPoints
-                        }, telemetry, visualIntel),
-                        { retries: 2, delay: 1000, factor: 2, taskName: `AI Enrich: ${business.name}` }
-                    );
-                } catch (e) {
-                    logger.warn(`[FALLBACK] AI Enrichment failed for ${business.name}. Using raw data.`);
-                    enrichment = {
-                        brandName: business.name,
-                        industry: business.category || 'General',
-                        painPoint: 'efficiency',
-                        companySize: 'Small'
-                    };
-                }
-
-                // Silent Discard Filter (Soft-Threshold range matching)
-                const targetSize = campaign.targetBusinessSize || 'ANY';
-                const leadSize = String(enrichment.companySize || 'Small').toUpperCase();
-                
-                let isMatch = false;
-                if (targetSize === 'ANY') {
-                    isMatch = true;
-                } else if (targetSize === 'SMALL') {
-                    isMatch = (leadSize === 'SMALL');
-                } else if (targetSize === 'MEDIUM') {
-                    isMatch = (leadSize === 'SMALL' || leadSize === 'MEDIUM');
-                } else if (targetSize === 'LARGE') {
-                    isMatch = (leadSize === 'MEDIUM' || leadSize === 'LARGE');
-                }
-
-                if (!isMatch) {
-                    logger.info(`[SILENT DISCARD] Skipping lead ${business.name} - qualified size is ${leadSize} but campaign targets ${targetSize}.`);
-                    continue;
-                }
-
-                const result = await syncLeadToDb(business, enrichment, campaign, sweepId, sweepDate, cycleRunId);
-                if (result) {
-                    await prisma.user.update({ where: { id: user.id }, data: { leadsFoundToday: { increment: 1 } } });
-                    user.leadsFoundToday++; 
+                const saved = await enrichAndSaveCandidate(
+                    business,
+                    campaign,
+                    user,
+                    sweepId,
+                    sweepDate,
+                    cycleRunId,
+                    false
+                );
+                if (saved) {
                     leadsFound++;
+                    scrapedSaved++;
                 }
-
-                // Stealth Delay to prevent detection & Gemini API rate limits (15 RPM free tier)
-                await sleep(4000);
             } catch (err) {
                 logger.error({ err }, 'Individual lead processing failed. Continuing batch.');
             }
@@ -346,7 +402,7 @@ export async function triggerEngineCycle() {
     try {
         const activeCampaigns = await prisma.campaign.findMany({
             where: { status: 'ACTIVE' },
-            include: { user: true }
+            include: { user: true, workspace: { select: { id: true, dailyLeadLimit: true, leadsPerCycle: true } } }
         });
 
         if (activeCampaigns.length === 0) return [];
@@ -427,7 +483,15 @@ export async function triggerEngineCycle() {
 export async function runCampaignCycle(cycleRunId: string) {
     const cycle = await prisma.cycleRun.findUnique({
         where: { id: cycleRunId },
-        include: { campaign: { include: { user: true } }, user: true }
+        include: {
+            campaign: {
+                include: {
+                    user: true,
+                    workspace: { select: { id: true, dailyLeadLimit: true, leadsPerCycle: true } },
+                },
+            },
+            user: true,
+        },
     });
 
     if (!cycle) throw new Error(`CycleRun ${cycleRunId} not found`);
@@ -468,7 +532,7 @@ export async function runCampaignCycle(cycleRunId: string) {
     const sweepId = cycle.id;
     let leadsFound = cycle.leadsFound;
     let zeroYieldRounds = 0;
-    const MAX_ZERO_YIELD_ROUNDS = getZeroYieldRounds(cycle.user?.tier);
+    const MAX_ZERO_YIELD_ROUNDS = DEFAULT_ZERO_YIELD_ROUNDS;
     let abortedDueToPause = false;
     let targetReached = false;
 
@@ -593,7 +657,10 @@ export async function createAndRunCampaignCycle(campaignId: string, userId: stri
             userId,
             status: 'ACTIVE',
         },
-        include: { user: true }
+        include: {
+            user: true,
+            workspace: { select: { id: true, dailyLeadLimit: true, leadsPerCycle: true } },
+        },
     });
 
     if (!campaign) {
@@ -623,12 +690,13 @@ export async function createAndRunCampaignCycle(campaignId: string, userId: stri
         throw new Error('A discovery cycle is already queued or running for this campaign');
     }
 
-    // Platform is open access: unmetered sweeps without artificial credit deductions
-    const tier = 'ELITE';
-    const maxLeads = Math.max(50, campaign.user.leadsPerCycle || 50);
-    const maxRuntimeMs = getTierRuntimeMs(tier);
+    const maxLeads = Math.max(
+        10,
+        campaign.workspace?.leadsPerCycle || campaign.user.leadsPerCycle || 20
+    );
+    const maxRuntimeMs = DEFAULT_CYCLE_RUNTIME_MS;
 
-    logger.info({ campaignId, userId, maxLeads, maxRuntimeMs: `${maxRuntimeMs / 60000}min` }, '[CYCLE] Creating unmetered discovery cycle');
+    logger.info({ campaignId, userId, maxLeads, maxRuntimeMs: `${maxRuntimeMs / 60000}min` }, '[CYCLE] Creating discovery cycle');
 
     const cycle = await prisma.cycleRun.create({
         data: {

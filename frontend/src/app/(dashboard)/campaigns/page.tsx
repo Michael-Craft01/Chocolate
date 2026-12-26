@@ -30,6 +30,8 @@ export default function CampaignsPage() {
   const [busyCampaignId, setBusyCampaignId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"ALL" | Campaign["status"]>("ALL");
+  const [workspaceFilter, setWorkspaceFilter] = useState("ALL");
+  const [audienceFilter, setAudienceFilter] = useState<"ALL" | "DISCOVERY_ONLY" | "VIP_ONLY" | "BOTH">("ALL");
   const [triggering, setTriggering] = useState<string | null>(null);
   const [dispatchingVip, setDispatchingVip] = useState<string | null>(null);
   const [briefs, setBriefs] = useState<Record<string, string>>({});
@@ -130,11 +132,28 @@ export default function CampaignsPage() {
     }
   };
 
+  const workspaceOptions = Array.from(
+    new Map(
+      campaigns
+        .filter((c): c is Campaign & { workspace: { id: string; name: string; slug: string } } =>
+          Boolean(c.workspace?.id)
+        )
+        .map((c) => [c.workspace.id, c.workspace])
+    ).values()
+  ).sort((a, b) => a.name.localeCompare(b.name));
+
   const filteredCampaigns = campaigns.filter((campaign) => {
     const query = searchQuery.toLowerCase().trim();
-    const searchMatch = !query || campaign.name.toLowerCase().includes(query);
+    const searchMatch =
+      !query ||
+      campaign.name.toLowerCase().includes(query) ||
+      (campaign.workspace?.name?.toLowerCase().includes(query) ?? false);
     const statusMatch = statusFilter === "ALL" || campaign.status === statusFilter;
-    return searchMatch && statusMatch;
+    const workspaceMatch =
+      workspaceFilter === "ALL" || campaign.workspaceId === workspaceFilter;
+    const audienceMatch =
+      audienceFilter === "ALL" || (campaign.audienceSource || "DISCOVERY_ONLY") === audienceFilter;
+    return searchMatch && statusMatch && workspaceMatch && audienceMatch;
   });
 
   return (
@@ -168,19 +187,51 @@ export default function CampaignsPage() {
       </div>
 
       {/* Filter and Search Bar */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
-        <div className="relative w-full sm:w-72">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <input
-            type="text"
-            placeholder="Filter campaigns..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full h-9 pl-9 pr-3 rounded-md border border-input bg-background text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
-          />
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative w-full sm:w-64">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+            <input
+              type="text"
+              placeholder="Search campaign or client..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full h-9 pl-9 pr-3 rounded-md border border-input bg-background text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+            />
+          </div>
+
+          <select
+            value={workspaceFilter}
+            onChange={(e) => setWorkspaceFilter(e.target.value)}
+            aria-label="Filter by client"
+            className="h-9 rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
+          >
+            <option value="ALL">All Clients</option>
+            {workspaceOptions.map((ws) => (
+              <option key={ws.id} value={ws.id}>
+                {ws.name}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={audienceFilter}
+            onChange={(e) =>
+              setAudienceFilter(
+                e.target.value as "ALL" | "DISCOVERY_ONLY" | "VIP_ONLY" | "BOTH"
+              )
+            }
+            aria-label="Filter by audience"
+            className="h-9 rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
+          >
+            <option value="ALL">All Audiences</option>
+            <option value="DISCOVERY_ONLY">B2B Discovery</option>
+            <option value="VIP_ONLY">VIP Club</option>
+            <option value="BOTH">B2B + VIP Club</option>
+          </select>
         </div>
 
-        <div className="flex items-center gap-1 self-start sm:self-auto border border-border rounded-md p-0.5 bg-muted/40">
+        <div className="flex items-center gap-1 self-start lg:self-auto border border-border rounded-md p-0.5 bg-muted/40">
           {(["ALL", "ACTIVE", "PAUSED"] as const).map((filter) => (
             <button
               key={filter}
@@ -244,7 +295,17 @@ export default function CampaignsPage() {
                     </span>
                   </div>
                   <p className="text-xs text-muted-foreground truncate">
-                    {c.workspace?.name ? `${c.workspace.name} • ` : ""}
+                    {c.workspace?.id && c.workspace?.name ? (
+                      <>
+                        <Link
+                          href={`/clients/${c.workspace.id}`}
+                          className="font-medium text-foreground hover:underline"
+                        >
+                          {c.workspace.name}
+                        </Link>
+                        {" • "}
+                      </>
+                    ) : null}
                     {c.industries.join(", ") || "General"} • {c.locations.join(", ") || "All Locations"}
                   </p>
                 </div>

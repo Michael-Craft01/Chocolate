@@ -32,11 +32,15 @@ test('validateCreateWorkspace accepts valid input and applies defaults', () => {
     ownerEmail: 'Owner@Restaurant.co.zw',
     name: 'Garden Cafe',
     slug: 'garden-cafe',
+    address: "Sam Levy's Village, Borrowdale, Harare",
+    tagline: 'Fresh wood-fired plates',
   });
   assert.equal(byEmail.ok, true);
   if (byEmail.ok) {
     assert.equal(byEmail.data.ownerId, null);
     assert.equal(byEmail.data.ownerEmail, 'owner@restaurant.co.zw');
+    assert.equal(byEmail.data.address, "Sam Levy's Village, Borrowdale, Harare");
+    assert.equal(byEmail.data.tagline, 'Fresh wood-fired plates');
   }
 
   const badEmail = validateCreateWorkspace({

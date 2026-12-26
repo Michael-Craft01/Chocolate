@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { Prisma } from '@prisma/client';
 import prisma from '@/lib/prisma';
 import { requireAdmin } from '@/lib/server/auth';
 import { ensureWorkspaceQrCode } from '@/lib/server/ensureWorkspaceQr';
 import { getFrontendBaseUrl, getPrismaErrorCode, readJsonObject } from '@/lib/server/http';
+import { EMPTY_MICROSITE_CONFIG } from '@/lib/server/microsite';
 import { recommendGapRange } from '@/lib/server/pacingHelpers';
 import { buildPublicOptInUrl } from '@/lib/server/qrHelpers';
 import { validateCreateWorkspace } from '@/lib/server/validators';
@@ -137,6 +139,15 @@ export async function POST(req: NextRequest) {
           googleReviewUrl: body.googleReviewUrl,
           defaultPerkTitle: body.defaultPerkTitle,
           defaultPerkTerms: body.defaultPerkTerms,
+          ...(body.address || body.tagline
+            ? {
+                micrositeConfig: {
+                  ...EMPTY_MICROSITE_CONFIG,
+                  address: body.address,
+                  tagline: body.tagline,
+                } as unknown as Prisma.InputJsonValue,
+              }
+            : {}),
           monthlyB2bTarget: body.monthlyB2bTarget,
           dailyLeadLimit: body.dailyLeadLimit,
           leadsPerCycle: body.leadsPerCycle,
