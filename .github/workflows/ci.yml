@@ -1,4 +1,4 @@
-name: CI / Deploy
+name: CI
 
 on:
   push:
@@ -87,48 +87,4 @@ jobs:
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
           SUPABASE_JWT_SECRET: ${{ secrets.SUPABASE_JWT_SECRET }}
 
-  # ── JOB 3: Deploy to Vercel ───────────────────────────────────────────────
-  # Only runs on push to main/master (not on PRs)
-  deploy-vercel:
-    name: Deploy · Vercel
-    runs-on: ubuntu-24.04
-    needs: [backend-check, frontend-check]
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
-    environment:
-      name: production
-      url: ${{ steps.deploy.outputs.url }}
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-
-      - name: Install Vercel CLI
-        run: npm install -g vercel@latest
-
-      - name: Pull Vercel environment
-        run: vercel pull --yes --environment=production --token=${{ secrets.VERCEL_TOKEN }}
-
-      - name: Build on Vercel
-        run: vercel build --prod --token=${{ secrets.VERCEL_TOKEN }}
-
-      - name: Deploy to Vercel
-        id: deploy
-        run: |
-          URL=$(vercel deploy --prebuilt --prod --token=${{ secrets.VERCEL_TOKEN }})
-          echo "url=$URL" >> $GITHUB_OUTPUT
-          echo "✅ Deployed to: $URL"
-
-      - name: Notify Discord on deploy
-        if: always()
-        run: |
-          STATUS="${{ job.status }}"
-          COLOR=$([ "$STATUS" = "success" ] && echo "5763719" || echo "15548997")
-          TITLE=$([ "$STATUS" = "success" ] && echo "✅ Deployed to Production" || echo "❌ Deployment Failed")
-          BODY=$([ "$STATUS" = "success" ] && echo "${{ steps.deploy.outputs.url }}" || echo "Check GitHub Actions logs for details.")
-          curl -s -H "Content-Type: application/json" \
-            -d "{\"embeds\":[{\"title\":\"$TITLE\",\"description\":\"$BODY\",\"color\":$COLOR,\"timestamp\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}]}" \
-            "${{ secrets.DISCORD_WEBHOOK }}" || true
+  # Deployment is handled automatically by Vercel's Git integration (Root Directory: frontend).
