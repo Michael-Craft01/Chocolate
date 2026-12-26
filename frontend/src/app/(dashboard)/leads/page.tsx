@@ -17,6 +17,8 @@ import type { Lead, PaginationMeta, Campaign } from "@/lib/types";
 import { fetchLeads as fetchLeadList } from "@/lib/services/leads";
 import { fetchCampaigns } from "@/lib/services/campaigns";
 import { ElaborateButton } from "@/components/ElaborateButton";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 
 // Group leads by calendar day, then by discovery cycle within that day
 function groupLeadsByDayAndSweep(leads: Lead[]) {
@@ -844,12 +846,12 @@ export default function LeadsPage() {
             <div className="bg-card border border-card-border p-4 rounded-xl space-y-3 shadow-sm">
               <div className="relative group">
                 <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground group-focus-within:text-primary transition-colors" />
-                <input
-                  type="text"
+                <Input
+                  type="search"
                   placeholder="Search leads..."
                   value={searchQuery}
                   onChange={e => setSearchQuery(e.target.value)}
-                  className="w-full h-9 bg-background border border-card-border rounded-lg pl-10 pr-4 text-xs font-medium outline-none transition-all text-foreground placeholder:text-muted-foreground/60"
+                  className="w-full h-9 pl-9 pr-3 text-xs app-glass"
                 />
               </div>
 
@@ -1411,14 +1413,12 @@ export default function LeadsPage() {
                             {copied === 'message' ? 'Copied!' : 'Copy Message'}
                           </button>
                         </div>
-                        <div className="border border-card-border rounded-lg overflow-hidden">
-                          <textarea
-                            value={editedMessage}
-                            onChange={e => setEditedMessage(e.target.value)}
-                            className="w-full h-36 p-4 bg-background text-xs font-mono leading-relaxed outline-none focus:ring-1 focus:ring-primary text-foreground resize-none"
-                            placeholder="AI-generated outreach message appears here..."
-                          />
-                        </div>
+                        <Textarea
+                          value={editedMessage}
+                          onChange={e => setEditedMessage(e.target.value)}
+                          className="w-full h-36 p-4 text-xs font-mono leading-relaxed resize-none"
+                          placeholder="AI-generated outreach message appears here..."
+                        />
                       </div>
                     </div>
 

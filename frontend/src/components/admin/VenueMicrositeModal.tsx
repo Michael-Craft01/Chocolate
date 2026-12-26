@@ -14,6 +14,19 @@ import type {
 import { VENUE_THEME_LIST } from "@/components/vip/venueThemes";
 import { QrPrintPreview } from "./QrPrintPreview";
 import type { WorkspaceRow } from "./types";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Separator } from "@/components/ui/separator";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Textarea } from "@/components/ui/textarea";
 
 export type VenueMicrositeTab = "profile" | "menu" | "events" | "socials" | "vip_qr";
 
@@ -411,56 +424,37 @@ export function VenueMicrositeModal({
       <div
         className={
           inline
-            ? "w-full rounded-lg border border-border bg-card text-foreground flex flex-col overflow-hidden"
-            : "w-full max-w-4xl rounded-xl border border-border bg-card text-foreground shadow-2xl max-h-[90vh] flex flex-col overflow-hidden"
+            ? "w-full rounded-xl border border-border app-glass text-foreground flex flex-col overflow-hidden"
+            : "w-full flex flex-col overflow-hidden"
         }
-        onClick={inline ? undefined : (e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-border px-5 py-4 shrink-0">
-          <div>
-            <h2 className="text-base font-bold">
-              {inline ? "Microsite & Menu Editor" : "Venue Website Portal"}
-            </h2>
-            <p className="text-xs text-muted-foreground mt-0.5">{workspace.name}</p>
+        {inline && (
+          <div className="flex items-center justify-between border-b border-border/60 px-5 py-4 shrink-0">
+            <div>
+              <h2 className="text-base font-semibold">Microsite &amp; Menu</h2>
+              <p className="text-xs text-muted-foreground">{workspace.name}</p>
+            </div>
           </div>
-          {!inline && (
-            <button
-              type="button"
-              onClick={onClose}
-              className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-accent cursor-pointer"
-              aria-label="Close"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          )}
-        </div>
+        )}
 
-        <div className="flex items-center gap-1 border-b border-border px-5 py-2 overflow-x-auto shrink-0 bg-muted/30">
-          {TABS.map((t) => {
-            const active = tab === t.key;
-            return (
-              <button
-                key={t.key}
-                type="button"
-                onClick={() => setTab(t.key)}
-                className={`h-8 px-3 rounded-md text-xs font-semibold shrink-0 transition-colors cursor-pointer ${
-                  active
-                    ? "btn-brand"
-                    : "text-muted-foreground hover:text-foreground hover:bg-accent"
-                }`}
-              >
-                {t.label}
-              </button>
-            );
-          })}
+        <div className="border-b border-border/60 px-5 py-2.5 overflow-x-auto no-scrollbar shrink-0">
+          <Tabs value={tab} onValueChange={(v) => setTab(v as VenueMicrositeTab)}>
+            <TabsList className="h-8">
+              {TABS.map((t) => (
+                <TabsTrigger key={t.key} value={t.key} className="text-xs px-3">
+                  {t.label}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
         </div>
 
         {(error || notice) && (
-          <div className="shrink-0 space-y-2 border-b border-border bg-card px-5 py-2.5">
+          <div className="shrink-0 space-y-2 border-b border-border/60 px-5 py-2.5">
             {error && (
               <div
                 role="alert"
-                className="rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-500"
+                className="rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-600 dark:text-red-300"
               >
                 {error}
               </div>
@@ -474,32 +468,31 @@ export function VenueMicrositeModal({
         )}
 
         <form onSubmit={handleSave} className="flex-1 overflow-y-auto flex flex-col">
-          <div className="p-5 space-y-5 text-sm flex-1">
+          <div className="p-5 flex flex-col gap-5 text-sm flex-1">
             {loading ? (
-              <p className="text-xs text-muted-foreground">Loading venue website...</p>
+              <p className="text-xs text-muted-foreground">Loading...</p>
             ) : (
               <>
                 {tab === "profile" && (
-                  <div className="space-y-5">
-                    <div className="space-y-2">
-                      <span className="text-xs font-semibold text-foreground block">
-                        Website Theme
-                      </span>
+                  <div className="flex flex-col gap-5">
+                    <div className="flex flex-col gap-2">
+                      <Label className="text-xs font-semibold text-foreground">Theme</Label>
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                         {VENUE_THEME_LIST.map((preset) => {
                           const selected = themePreset === preset.id;
                           return (
-                            <button
+                            <Button
                               key={preset.id}
                               type="button"
+                              variant="outline"
                               onClick={() => setThemePreset(preset.id)}
-                              className={`rounded-xl border p-3 text-left transition-all cursor-pointer ${
+                              className={`h-auto rounded-xl p-3 flex-col items-start gap-2 text-left ${
                                 selected
                                   ? "border-primary ring-2 ring-primary/30"
-                                  : "border-border hover:border-foreground/30"
+                                  : ""
                               }`}
                             >
-                              <div className="flex items-center gap-2 mb-2">
+                              <div className="flex items-center gap-2">
                                 <span
                                   className="h-5 w-5 rounded-full border border-black/10 shrink-0"
                                   style={{ backgroundColor: preset.swatchBg }}
@@ -509,22 +502,22 @@ export function VenueMicrositeModal({
                                   style={{ background: preset.swatchAccent }}
                                 />
                               </div>
-                              <span className="text-[11px] font-semibold block leading-tight">
+                              <span className="text-[11px] font-semibold leading-tight">
                                 {preset.label}
                               </span>
-                            </button>
+                            </Button>
                           );
                         })}
                       </div>
                     </div>
 
-                    <div className="space-y-1">
+                    <div className="flex flex-col gap-1.5">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-medium text-muted-foreground">
-                          Tagline
-                        </span>
-                        <button
+                        <Label className="text-xs text-muted-foreground">Tagline</Label>
+                        <Button
                           type="button"
+                          variant="outline"
+                          size="xs"
                           disabled={aiBusyKey === "tagline"}
                           onClick={() =>
                             generateAiCopy(
@@ -533,86 +526,80 @@ export function VenueMicrositeModal({
                               setTagline
                             )
                           }
-                          className="h-7 px-2.5 rounded-md border border-border bg-background hover:bg-accent text-[11px] font-semibold inline-flex items-center gap-1 disabled:opacity-50 cursor-pointer"
                         >
                           <Sparkles className="h-3 w-3 text-primary" />
                           <span>{aiBusyKey === "tagline" ? "Writing..." : "AI Write"}</span>
-                        </button>
+                        </Button>
                       </div>
-                      <input
+                      <Input
                         type="text"
                         maxLength={160}
                         value={tagline}
                         onChange={(e) => setTagline(e.target.value)}
-                        placeholder="Wood-fired grill & cocktails in the heart of Harare"
-                        className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
+                        placeholder="Wood-fired grill & cocktails"
                       />
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <label className="space-y-1 block">
-                        <span className="text-xs font-medium text-muted-foreground block">Address</span>
-                        <input
+                      <div className="flex flex-col gap-1.5">
+                        <Label className="text-xs text-muted-foreground">Address</Label>
+                        <Input
                           type="text"
                           maxLength={200}
                           value={address}
                           onChange={(e) => setAddress(e.target.value)}
                           placeholder="12 Sam Levy's Village, Borrowdale"
-                          className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
                         />
-                      </label>
+                      </div>
 
-                      <label className="space-y-1 block">
-                        <span className="text-xs font-medium text-muted-foreground block">Opening Hours</span>
-                        <input
+                      <div className="flex flex-col gap-1.5">
+                        <Label className="text-xs text-muted-foreground">Opening Hours</Label>
+                        <Input
                           type="text"
                           maxLength={160}
                           value={openingHours}
                           onChange={(e) => setOpeningHours(e.target.value)}
                           placeholder="Tue–Sun · 11:00 – 22:00"
-                          className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
                         />
-                      </label>
+                      </div>
                     </div>
 
-                    <label className="space-y-1 block">
-                      <span className="text-xs font-medium text-muted-foreground block">
-                        Google Review Link (HTTPS)
-                      </span>
-                      <input
+                    <div className="flex flex-col gap-1.5">
+                      <Label className="text-xs text-muted-foreground">Google Review Link</Label>
+                      <Input
                         type="url"
                         value={googleReviewUrl}
                         onChange={(e) => setGoogleReviewUrl(e.target.value)}
                         placeholder="https://g.page/r/..."
-                        className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
                       />
-                    </label>
+                    </div>
 
-                    <div className="space-y-2.5">
+                    <div className="flex flex-col gap-2.5">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-medium text-muted-foreground">
-                          Hero Slideshow Photos ({heroImages.length}/5)
-                        </span>
-                        <label
-                          className={`h-8 px-3 rounded-md border border-border bg-background hover:bg-accent text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
-                            uploadBusyKey === "hero" || heroImages.length >= 5
-                              ? "opacity-50 pointer-events-none"
-                              : ""
-                          }`}
+                        <Label className="text-xs text-muted-foreground">
+                          Hero Photos ({heroImages.length}/5)
+                        </Label>
+                        <Button
+                          asChild
+                          variant="outline"
+                          size="xs"
+                          disabled={uploadBusyKey === "hero" || heroImages.length >= 5}
                         >
-                          <Upload className="h-3.5 w-3.5 text-primary" />
-                          <span>{uploadBusyKey === "hero" ? "Uploading..." : "Upload Hero Photo"}</span>
-                          <input
-                            type="file"
-                            accept="image/jpeg,image/png,image/webp"
-                            className="hidden"
-                            onChange={(e) => {
-                              const file = e.target.files?.[0];
-                              e.target.value = "";
-                              handleHeroFileUpload(file);
-                            }}
-                          />
-                        </label>
+                          <label className="cursor-pointer">
+                            <Upload className="h-3.5 w-3.5 text-primary" />
+                            <span>{uploadBusyKey === "hero" ? "Uploading..." : "Upload"}</span>
+                            <input
+                              type="file"
+                              accept="image/jpeg,image/png,image/webp"
+                              className="hidden"
+                              onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                e.target.value = "";
+                                handleHeroFileUpload(file);
+                              }}
+                            />
+                          </label>
+                        </Button>
                       </div>
 
                       {heroImages.length > 0 && (
@@ -627,16 +614,18 @@ export function VenueMicrositeModal({
                                 {thumb && (
                                   <img src={thumb} alt="" className="h-full w-full object-cover" />
                                 )}
-                                <button
+                                <Button
                                   type="button"
+                                  size="icon-xs"
+                                  variant="secondary"
                                   aria-label="Remove hero photo"
                                   onClick={() =>
                                     setHeroImages((prev) => prev.filter((_, i) => i !== idx))
                                   }
-                                  className="absolute top-1 right-1 h-5 w-5 rounded-full bg-black/70 text-white flex items-center justify-center cursor-pointer"
+                                  className="absolute top-1 right-1 h-5 w-5 rounded-full bg-black/70 text-white hover:bg-black/85"
                                 >
                                   <X className="h-3 w-3" />
-                                </button>
+                                </Button>
                               </div>
                             );
                           })}
@@ -644,116 +633,122 @@ export function VenueMicrositeModal({
                       )}
 
                       <div className="flex items-center gap-2">
-                        <input
+                        <Input
                           type="url"
                           value={heroUrlDraft}
                           onChange={(e) => setHeroUrlDraft(e.target.value)}
                           placeholder="Or paste HTTPS image URL..."
-                          className="flex-1 h-8 rounded-md border border-input bg-background px-2.5 text-xs font-mono"
+                          className="flex-1 h-8 text-xs font-mono"
                         />
-                        <button
+                        <Button
                           type="button"
+                          variant="outline"
+                          size="sm"
                           onClick={handleAddHeroUrl}
                           disabled={!heroUrlDraft.trim() || heroImages.length >= 5}
-                          className="h-8 px-3 rounded-md border border-border bg-background hover:bg-accent text-xs font-medium disabled:opacity-50 cursor-pointer"
+                          className="h-8 text-xs"
                         >
-                          Add URL
-                        </button>
+                          Add
+                        </Button>
                       </div>
                     </div>
                   </div>
                 )}
 
                 {tab === "menu" && (
-                  <div className="space-y-4">
+                  <div className="flex flex-col gap-4">
                     <div className="flex items-center justify-between gap-2">
-                      <p className="text-xs text-muted-foreground">
-                        Every dish gets its own detail page. Add photo URLs for a uniform 2-column grid.
-                      </p>
-                      <button
+                      <span className="text-xs text-muted-foreground">
+                        {menuSections.length} sections
+                      </span>
+                      <Button
                         type="button"
+                        variant="outline"
+                        size="sm"
                         onClick={addMenuSection}
-                        className="h-8 px-3 rounded-md border border-border bg-background hover:bg-accent text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
                       >
                         <Plus className="h-3.5 w-3.5" />
                         <span>Add Section</span>
-                      </button>
+                      </Button>
                     </div>
 
                     {menuSections.length === 0 ? (
-                      <div className="rounded-lg border border-dashed border-border p-6 text-center text-xs text-muted-foreground">
+                      <div className="rounded-lg border border-border/60 p-6 text-center text-xs text-muted-foreground">
                         No menu sections yet.
                       </div>
                     ) : (
-                      <div className="space-y-4">
+                      <div className="flex flex-col gap-4">
                         {menuSections.map((section, sIdx) => (
-                          <div key={sIdx} className="rounded-lg border border-border bg-muted/20 p-4 space-y-3">
+                          <div key={sIdx} className="rounded-lg border border-border/70 bg-background/40 p-4 flex flex-col gap-3">
                             <div className="flex items-center gap-2">
-                              <input
+                              <Input
                                 type="text"
                                 maxLength={80}
                                 value={section.title}
                                 onChange={(e) => updateSectionTitle(sIdx, e.target.value)}
                                 placeholder="Section title (e.g. Mains)"
-                                className="flex-1 h-9 rounded-md border border-input bg-background px-3 text-sm font-semibold"
+                                className="flex-1 h-9 text-sm font-semibold"
                               />
-                              <button
+                              <Button
                                 type="button"
+                                variant="outline"
+                                size="sm"
                                 onClick={() => addMenuItem(sIdx)}
-                                className="h-9 px-3 rounded-md border border-border bg-background hover:bg-accent text-xs font-semibold shrink-0 cursor-pointer"
                               >
                                 + Dish
-                              </button>
-                              <button
+                              </Button>
+                              <Button
                                 type="button"
+                                variant="outline"
+                                size="icon-sm"
                                 onClick={() => removeMenuSection(sIdx)}
                                 aria-label="Remove section"
-                                className="h-9 w-9 rounded-md border border-border bg-background hover:bg-accent text-muted-foreground hover:text-foreground inline-flex items-center justify-center shrink-0 cursor-pointer"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
-                              </button>
+                              </Button>
                             </div>
 
-                            <div className="space-y-2.5">
+                            <div className="flex flex-col gap-2.5">
                               {section.items.map((item, iIdx) => {
                                 const thumb = safeThumbSrc(item.imageUrl);
                                 const aiKey = `dish:${sIdx}:${iIdx}`;
                                 const uploadKey = `dish:${sIdx}:${iIdx}`;
                                 return (
-                                  <div key={iIdx} className="rounded-lg border border-border bg-background p-3 space-y-2.5">
+                                  <div key={iIdx} className="rounded-lg border border-border/60 bg-card/60 p-3 flex flex-col gap-2.5">
                                     <div className="grid grid-cols-1 sm:grid-cols-[1fr_100px_100px_auto] gap-2">
-                                      <input
+                                      <Input
                                         type="text"
                                         maxLength={100}
                                         value={item.name}
                                         onChange={(e) => updateMenuItem(sIdx, iIdx, { name: e.target.value })}
                                         placeholder="Dish name"
-                                        className="h-8 rounded border border-input bg-background px-2.5 text-xs font-medium"
+                                        className="h-8 text-xs font-medium"
                                       />
-                                      <input
+                                      <Input
                                         type="text"
                                         maxLength={32}
                                         value={item.price || ""}
                                         onChange={(e) => updateMenuItem(sIdx, iIdx, { price: e.target.value })}
                                         placeholder="$14.90"
-                                        className="h-8 rounded border border-input bg-background px-2.5 text-xs"
+                                        className="h-8 text-xs"
                                       />
-                                      <input
+                                      <Input
                                         type="text"
                                         maxLength={32}
                                         value={item.tag || ""}
                                         onChange={(e) => updateMenuItem(sIdx, iIdx, { tag: e.target.value })}
-                                        placeholder="Tag (Popular)"
-                                        className="h-8 rounded border border-input bg-background px-2.5 text-xs"
+                                        placeholder="Tag"
+                                        className="h-8 text-xs"
                                       />
-                                      <button
+                                      <Button
                                         type="button"
+                                        variant="outline"
+                                        size="icon-sm"
                                         onClick={() => removeMenuItem(sIdx, iIdx)}
                                         aria-label="Remove item"
-                                        className="h-8 w-8 rounded border border-border hover:bg-accent text-muted-foreground hover:text-foreground inline-flex items-center justify-center cursor-pointer"
                                       >
                                         <Trash2 className="h-3.5 w-3.5" />
-                                      </button>
+                                      </Button>
                                     </div>
 
                                     <div className="flex flex-wrap items-center gap-2">
@@ -766,52 +761,61 @@ export function VenueMicrositeModal({
                                           />
                                         )}
                                       </div>
-                                      <label
-                                        className={`h-8 px-2.5 rounded border border-border bg-background hover:bg-accent text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer ${
-                                          uploadBusyKey === uploadKey
-                                            ? "opacity-50 pointer-events-none"
-                                            : ""
-                                        }`}
+                                      <Button
+                                        asChild
+                                        variant="outline"
+                                        size="xs"
+                                        disabled={uploadBusyKey === uploadKey}
+                                        className="h-8"
                                       >
-                                        <Upload className="h-3 w-3 text-primary" />
-                                        <span>
-                                          {uploadBusyKey === uploadKey ? "Uploading..." : "Upload"}
-                                        </span>
-                                        <input
-                                          type="file"
-                                          accept="image/jpeg,image/png,image/webp"
-                                          className="hidden"
-                                          onChange={(e) => {
-                                            const file = e.target.files?.[0];
-                                            e.target.value = "";
-                                            handleDishFileUpload(sIdx, iIdx, file);
-                                          }}
-                                        />
-                                      </label>
-                                      <input
+                                        <label className="cursor-pointer">
+                                          <Upload className="h-3 w-3 text-primary" />
+                                          <span>
+                                            {uploadBusyKey === uploadKey ? "Uploading..." : "Upload"}
+                                          </span>
+                                          <input
+                                            type="file"
+                                            accept="image/jpeg,image/png,image/webp"
+                                            className="hidden"
+                                            onChange={(e) => {
+                                              const file = e.target.files?.[0];
+                                              e.target.value = "";
+                                              handleDishFileUpload(sIdx, iIdx, file);
+                                            }}
+                                          />
+                                        </label>
+                                      </Button>
+                                      <Input
                                         type="text"
                                         value={item.imageUrl || ""}
                                         onChange={(e) => updateMenuItem(sIdx, iIdx, { imageUrl: e.target.value })}
-                                        placeholder="Photo URL or uploaded hash path"
-                                        className="flex-1 min-w-[160px] h-8 rounded border border-input bg-background px-2.5 text-xs font-mono"
+                                        placeholder="Photo URL"
+                                        className="flex-1 min-w-[160px] h-8 text-xs font-mono"
                                       />
-                                      <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground shrink-0 cursor-pointer">
-                                        <input
-                                          type="checkbox"
+                                      <div className="flex items-center gap-1.5 shrink-0">
+                                        <Checkbox
+                                          id={`slide-${sIdx}-${iIdx}`}
                                           checked={Boolean(item.featured)}
-                                          onChange={(e) =>
-                                            updateMenuItem(sIdx, iIdx, { featured: e.target.checked })
+                                          onCheckedChange={(checked) =>
+                                            updateMenuItem(sIdx, iIdx, { featured: checked === true })
                                           }
                                         />
-                                        <span>Slideshow</span>
-                                      </label>
+                                        <Label
+                                          htmlFor={`slide-${sIdx}-${iIdx}`}
+                                          className="text-[11px] font-normal text-muted-foreground cursor-pointer"
+                                        >
+                                          Slideshow
+                                        </Label>
+                                      </div>
                                     </div>
 
-                                    <div className="space-y-1">
+                                    <div className="flex flex-col gap-1">
                                       <div className="flex items-center justify-between gap-2">
-                                        <span className="text-[11px] text-muted-foreground">Description</span>
-                                        <button
+                                        <Label className="text-[11px] text-muted-foreground">Description</Label>
+                                        <Button
                                           type="button"
+                                          variant="outline"
+                                          size="xs"
                                           disabled={aiBusyKey === aiKey || !item.name.trim()}
                                           onClick={() =>
                                             generateAiCopy(
@@ -825,26 +829,26 @@ export function VenueMicrositeModal({
                                               (text) => updateMenuItem(sIdx, iIdx, { description: text })
                                             )
                                           }
-                                          className="h-6 px-2 rounded border border-border bg-background hover:bg-accent text-[10px] font-semibold inline-flex items-center gap-1 disabled:opacity-50 cursor-pointer"
+                                          className="h-6 text-[10px]"
                                         >
                                           <Sparkles className="h-2.5 w-2.5 text-primary" />
                                           <span>{aiBusyKey === aiKey ? "Writing..." : "AI Write"}</span>
-                                        </button>
+                                        </Button>
                                       </div>
-                                      <textarea
+                                      <Textarea
                                         rows={2}
                                         maxLength={400}
                                         value={item.description || ""}
                                         onChange={(e) =>
                                           updateMenuItem(sIdx, iIdx, { description: e.target.value })
                                         }
-                                        placeholder="Fresh herbs, flame-grilled chicken, seasonal vegetables."
-                                        className="w-full rounded border border-input bg-background px-2.5 py-1.5 text-xs"
+                                        placeholder="Dish description..."
+                                        className="text-xs"
                                       />
                                     </div>
 
                                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                      <input
+                                      <Input
                                         type="text"
                                         value={(item.portions || []).join(", ")}
                                         onChange={(e) =>
@@ -853,9 +857,9 @@ export function VenueMicrositeModal({
                                           })
                                         }
                                         placeholder="Portions (e.g. Regular, Large)"
-                                        className="h-8 rounded border border-input bg-background px-2.5 text-xs"
+                                        className="h-8 text-xs"
                                       />
-                                      <input
+                                      <Input
                                         type="text"
                                         value={(item.extras || []).join(", ")}
                                         onChange={(e) =>
@@ -863,8 +867,8 @@ export function VenueMicrositeModal({
                                             extras: e.target.value.split(",").map((s) => s.trim()),
                                           })
                                         }
-                                        placeholder="Extras (e.g. Extra sauce, Avocado)"
-                                        className="h-8 rounded border border-input bg-background px-2.5 text-xs"
+                                        placeholder="Extras (e.g. Avocado, Sauce)"
+                                        className="h-8 text-xs"
                                       />
                                     </div>
                                   </div>
@@ -879,62 +883,60 @@ export function VenueMicrositeModal({
                 )}
 
                 {tab === "events" && (
-                  <div className="space-y-4">
+                  <div className="flex flex-col gap-4">
                     <div className="flex items-center justify-between gap-2">
-                      <p className="text-xs text-muted-foreground">
-                        Live music, weekend specials, or news.
-                      </p>
-                      <button
-                        type="button"
-                        onClick={addEvent}
-                        className="h-8 px-3 rounded-md border border-border bg-background hover:bg-accent text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
-                      >
+                      <span className="text-xs text-muted-foreground">{events.length} events</span>
+                      <Button type="button" variant="outline" size="sm" onClick={addEvent}>
                         <Plus className="h-3.5 w-3.5" />
                         <span>Add Event</span>
-                      </button>
+                      </Button>
                     </div>
 
                     {events.length === 0 ? (
-                      <div className="rounded-lg border border-dashed border-border p-6 text-center text-xs text-muted-foreground">
+                      <div className="rounded-lg border border-border/60 p-6 text-center text-xs text-muted-foreground">
                         No events yet.
                       </div>
                     ) : (
-                      <div className="space-y-3">
+                      <div className="flex flex-col gap-3">
                         {events.map((ev, eIdx) => {
                           const aiKey = `event:${eIdx}`;
                           return (
-                            <div key={eIdx} className="rounded-lg border border-border bg-muted/20 p-4 space-y-2.5">
+                            <div key={eIdx} className="rounded-lg border border-border/70 bg-background/40 p-4 flex flex-col gap-2.5">
                               <div className="grid grid-cols-1 sm:grid-cols-[1fr_180px_auto] gap-2">
-                                <input
+                                <Input
                                   type="text"
                                   maxLength={120}
                                   value={ev.title}
                                   onChange={(e) => updateEvent(eIdx, { title: e.target.value })}
-                                  placeholder="Event or news title"
-                                  className="h-9 rounded-md border border-input bg-background px-3 text-xs font-semibold"
+                                  placeholder="Event title"
+                                  className="h-9 text-xs font-semibold"
                                 />
-                                <input
+                                <Input
                                   type="text"
                                   maxLength={80}
                                   value={ev.dateLabel || ""}
                                   onChange={(e) => updateEvent(eIdx, { dateLabel: e.target.value })}
                                   placeholder="Fri · 7:00 PM"
-                                  className="h-9 rounded-md border border-input bg-background px-3 text-xs"
+                                  className="h-9 text-xs"
                                 />
-                                <button
+                                <Button
                                   type="button"
+                                  variant="outline"
+                                  size="icon-sm"
                                   onClick={() => removeEvent(eIdx)}
                                   aria-label="Remove event"
-                                  className="h-9 w-9 rounded-md border border-border bg-background hover:bg-accent text-muted-foreground hover:text-foreground inline-flex items-center justify-center cursor-pointer"
+                                  className="h-9 w-9"
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
-                                </button>
+                                </Button>
                               </div>
-                              <div className="space-y-1">
+                              <div className="flex flex-col gap-1">
                                 <div className="flex items-center justify-between gap-2">
-                                  <span className="text-[11px] text-muted-foreground">Description</span>
-                                  <button
+                                  <Label className="text-[11px] text-muted-foreground">Description</Label>
+                                  <Button
                                     type="button"
+                                    variant="outline"
+                                    size="xs"
                                     disabled={aiBusyKey === aiKey || !ev.title.trim()}
                                     onClick={() =>
                                       generateAiCopy(
@@ -948,19 +950,19 @@ export function VenueMicrositeModal({
                                         (text) => updateEvent(eIdx, { description: text })
                                       )
                                     }
-                                    className="h-6 px-2 rounded border border-border bg-background hover:bg-accent text-[10px] font-semibold inline-flex items-center gap-1 disabled:opacity-50 cursor-pointer"
+                                    className="h-6 text-[10px]"
                                   >
                                     <Sparkles className="h-2.5 w-2.5 text-primary" />
                                     <span>{aiBusyKey === aiKey ? "Writing..." : "AI Write"}</span>
-                                  </button>
+                                  </Button>
                                 </div>
-                                <textarea
+                                <Textarea
                                   rows={2}
                                   maxLength={400}
                                   value={ev.description || ""}
                                   onChange={(e) => updateEvent(eIdx, { description: e.target.value })}
-                                  placeholder="Short event summary..."
-                                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-xs"
+                                  placeholder="Event summary..."
+                                  className="text-xs"
                                 />
                               </div>
                             </div>
@@ -972,111 +974,83 @@ export function VenueMicrositeModal({
                 )}
 
                 {tab === "socials" && (
-                  <div className="space-y-3">
+                  <div className="flex flex-col gap-3">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <label className="space-y-1 block">
-                        <span className="text-xs font-medium text-muted-foreground block">
-                          Instagram URL (HTTPS)
-                        </span>
-                        <input
+                      <div className="flex flex-col gap-1.5">
+                        <Label className="text-xs text-muted-foreground">Instagram</Label>
+                        <Input
                           type="url"
                           value={instagram}
                           onChange={(e) => setInstagram(e.target.value)}
                           placeholder="https://instagram.com/..."
-                          className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
                         />
-                      </label>
+                      </div>
 
-                      <label className="space-y-1 block">
-                        <span className="text-xs font-medium text-muted-foreground block">
-                          Facebook URL (HTTPS)
-                        </span>
-                        <input
+                      <div className="flex flex-col gap-1.5">
+                        <Label className="text-xs text-muted-foreground">Facebook</Label>
+                        <Input
                           type="url"
                           value={facebook}
                           onChange={(e) => setFacebook(e.target.value)}
                           placeholder="https://facebook.com/..."
-                          className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
                         />
-                      </label>
+                      </div>
 
-                      <label className="space-y-1 block">
-                        <span className="text-xs font-medium text-muted-foreground block">
-                          TikTok URL (HTTPS)
-                        </span>
-                        <input
+                      <div className="flex flex-col gap-1.5">
+                        <Label className="text-xs text-muted-foreground">TikTok</Label>
+                        <Input
                           type="url"
                           value={tiktok}
                           onChange={(e) => setTiktok(e.target.value)}
                           placeholder="https://tiktok.com/@..."
-                          className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
                         />
-                      </label>
+                      </div>
 
-                      <label className="space-y-1 block">
-                        <span className="text-xs font-medium text-muted-foreground block">
-                          Website URL (HTTPS)
-                        </span>
-                        <input
+                      <div className="flex flex-col gap-1.5">
+                        <Label className="text-xs text-muted-foreground">Website</Label>
+                        <Input
                           type="url"
                           value={website}
                           onChange={(e) => setWebsite(e.target.value)}
                           placeholder="https://venue.co.zw"
-                          className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
                         />
-                      </label>
+                      </div>
                     </div>
 
-                    <label className="space-y-1 block sm:max-w-xs">
-                      <span className="text-xs font-medium text-muted-foreground block">
-                        Venue Phone (optional)
-                      </span>
-                      <input
+                    <div className="flex flex-col gap-1.5 sm:max-w-xs">
+                      <Label className="text-xs text-muted-foreground">Phone</Label>
+                      <Input
                         type="tel"
                         value={venuePhone}
                         onChange={(e) => setVenuePhone(e.target.value)}
                         placeholder="+263 77 123 4567"
-                        className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
                       />
-                    </label>
+                    </div>
                   </div>
                 )}
 
                 {tab === "vip_qr" && (
                   <div className="grid grid-cols-1 lg:grid-cols-[1fr_340px] gap-6 items-start">
-                    <div className="space-y-5 min-w-0">
-                      <div className="space-y-1">
-                        <h3 className="text-sm font-bold text-foreground">
-                          Uniform NFC / QR Card &amp; VIP Perk
-                        </h3>
-                        <p className="text-xs text-muted-foreground">
-                          One QR code serves every table at this venue and pulls all details
-                          automatically from this microsite.
-                        </p>
-                      </div>
-
-                      <div className="space-y-3">
-                        <label className="space-y-1 block">
-                          <span className="text-xs font-medium text-muted-foreground block">
-                            VIP Perk Title
-                          </span>
-                          <input
+                    <div className="flex flex-col gap-5 min-w-0">
+                      <div className="flex flex-col gap-3">
+                        <div className="flex flex-col gap-1.5">
+                          <Label className="text-xs text-muted-foreground">VIP Perk Title</Label>
+                          <Input
                             type="text"
                             maxLength={160}
                             value={perkTitle}
                             onChange={(e) => setPerkTitle(e.target.value)}
                             placeholder="10% off next visit"
-                            className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
                           />
-                        </label>
+                        </div>
 
-                        <div className="space-y-1">
+                        <div className="flex flex-col gap-1.5">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-medium text-muted-foreground">
-                              Perk Description
-                            </span>
-                            <button
+                            <Label className="text-xs text-muted-foreground">Perk Description</Label>
+                            <Button
                               type="button"
+                              variant="outline"
+                              size="xs"
                               disabled={aiBusyKey !== null || !perkTitle.trim()}
                               onClick={() =>
                                 generateAiCopy(
@@ -1089,53 +1063,48 @@ export function VenueMicrositeModal({
                                   (text) => setPerkDescription(text)
                                 )
                               }
-                              className="h-6 px-2 rounded border border-border bg-background hover:bg-accent text-[10px] font-semibold inline-flex items-center gap-1 disabled:opacity-50 cursor-pointer"
+                              className="h-6 text-[10px]"
                             >
                               <Sparkles className="h-2.5 w-2.5 text-primary" />
                               <span>
                                 {aiBusyKey === "vip-perk-description" ? "Writing..." : "AI Write"}
                               </span>
-                            </button>
+                            </Button>
                           </div>
-                          <input
+                          <Input
                             type="text"
                             maxLength={1000}
                             value={perkDescription}
                             onChange={(e) => setPerkDescription(e.target.value)}
-                            placeholder="Join our VIP Club for exclusive offers, priority updates, and birthday treats."
-                            className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
+                            placeholder="Exclusive offers & birthday treats."
                           />
                         </div>
 
-                        <label className="space-y-1 block">
-                          <span className="text-xs font-medium text-muted-foreground block">
-                            Terms &amp; Conditions{" "}
-                            <span className="font-normal opacity-80">(optional)</span>
-                          </span>
-                          <input
+                        <div className="flex flex-col gap-1.5">
+                          <Label className="text-xs text-muted-foreground">Terms</Label>
+                          <Input
                             type="text"
                             maxLength={1000}
                             value={termsText}
                             onChange={(e) => setTermsText(e.target.value)}
                             placeholder="Valid dine-in only. One per guest."
-                            className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
                           />
-                        </label>
+                        </div>
                       </div>
 
                       {qrCard && (
-                        <p className="text-xs text-muted-foreground tabular-nums border-t border-border pt-3">
-                          Scans: {qrCard.scanCount} · VIP Subscribers: {qrCard.subscribersCount} ·
-                          Vouchers: {qrCard.vouchersCount}
+                        <p className="text-xs text-muted-foreground tabular-nums">
+                          Scans: {qrCard.scanCount} · VIPs: {qrCard.subscribersCount} · Vouchers:{" "}
+                          {qrCard.vouchersCount}
                         </p>
                       )}
 
-                      <div className="border-t border-border pt-4 space-y-2">
-                        <span className="text-xs font-medium text-muted-foreground block">
-                          Redeem Single-Use Voucher Code
-                        </span>
+                      <Separator />
+
+                      <div className="flex flex-col gap-2">
+                        <Label className="text-xs text-muted-foreground">Redeem Voucher</Label>
                         <div className="flex items-center gap-2">
-                          <input
+                          <Input
                             type="text"
                             value={voucherCode}
                             onChange={(e) => setVoucherCode(e.target.value.toUpperCase())}
@@ -1146,16 +1115,17 @@ export function VenueMicrositeModal({
                               }
                             }}
                             placeholder="VIP-XXXXXX"
-                            className="flex-1 min-w-0 h-9 rounded-md border border-input bg-background px-3 text-sm font-mono uppercase"
+                            className="flex-1 min-w-0 font-mono uppercase"
                           />
-                          <button
+                          <Button
                             type="button"
+                            variant="outline"
+                            size="sm"
                             disabled={redeeming || !voucherCode.trim()}
                             onClick={handleRedeemVoucher}
-                            className="h-9 px-4 rounded-md border border-border bg-background hover:bg-accent text-xs font-medium disabled:opacity-50 cursor-pointer shrink-0"
                           >
                             {redeeming ? "Redeeming..." : "Redeem"}
-                          </button>
+                          </Button>
                         </div>
                       </div>
                     </div>
@@ -1184,23 +1154,22 @@ export function VenueMicrositeModal({
             )}
           </div>
 
-          <div className="flex items-center justify-end gap-2 border-t border-border px-5 py-3.5 shrink-0 bg-card">
+          <Separator />
+
+          <div className="flex items-center justify-end gap-2 px-5 py-3.5 shrink-0">
             {!inline && (
-              <button
-                type="button"
-                onClick={onClose}
-                className="h-9 px-3 rounded-md border border-border text-xs font-medium hover:bg-accent cursor-pointer"
-              >
+              <Button type="button" variant="outline" size="sm" onClick={onClose}>
                 Close
-              </button>
+              </Button>
             )}
-            <button
+            <Button
               type="submit"
+              size="sm"
               disabled={saving || loading}
-              className="btn-brand h-9 px-4 rounded-md text-xs font-semibold disabled:opacity-50 cursor-pointer"
+              className="btn-brand font-semibold"
             >
-              {saving ? "Saving..." : "Save Website"}
-            </button>
+              {saving ? "Saving..." : "Save"}
+            </Button>
           </div>
         </form>
       </div>
@@ -1209,14 +1178,15 @@ export function VenueMicrositeModal({
   if (inline) return innerCard;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Venue Microsite Portal"
-      onClick={onClose}
-    >
-      {innerCard}
-    </div>
+    <Dialog open={true} onOpenChange={(next) => !next && onClose()}>
+      <DialogContent className="app-glass max-w-4xl max-h-[90vh] p-0 gap-0 overflow-hidden flex flex-col">
+        <DialogHeader className="px-5 py-4 border-b border-border/60 shrink-0">
+          <DialogTitle className="text-base font-semibold">
+            {workspace.name}
+          </DialogTitle>
+        </DialogHeader>
+        {innerCard}
+      </DialogContent>
+    </Dialog>
   );
 }

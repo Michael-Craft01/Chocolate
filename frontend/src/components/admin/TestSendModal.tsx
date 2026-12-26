@@ -1,9 +1,28 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { X, RefreshCw } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { sameOriginJson } from "@/lib/api";
 import type { MessageTemplateRow, WhatsAppAccountRow } from "./types";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Separator } from "@/components/ui/separator";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Textarea } from "@/components/ui/textarea";
 
 interface Props {
   workspaceId: string | null;
@@ -48,16 +67,10 @@ export function TestSendModal({ workspaceId, account, onClose, onSent }: Props) 
     setResult(null);
     setError(null);
     loadTemplates();
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [workspaceId, account, loadTemplates, onClose]);
-
-  if (!workspaceId || !account) return null;
+  }, [workspaceId, account, loadTemplates]);
 
   const handleSync = async () => {
+    if (!workspaceId || !account) return;
     setSyncing(true);
     setError(null);
     setResult(null);
@@ -66,7 +79,7 @@ export function TestSendModal({ workspaceId, account, onClose, onSent }: Props) 
         `/api/workspaces/${encodeURIComponent(workspaceId)}/whatsapp-accounts/${encodeURIComponent(account.id)}/sync-templates`,
         { method: "POST" }
       );
-      setResult(`Synced ${res.syncedCount} template(s) from Meta.`);
+      setResult(`Synced ${res.syncedCount} template(s).`);
       await loadTemplates();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Template sync failed.");
@@ -77,7 +90,7 @@ export function TestSendModal({ workspaceId, account, onClose, onSent }: Props) 
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!templateId) {
+    if (!account || !templateId) {
       setError("Sync and select an approved template first.");
       return;
     }
@@ -88,7 +101,7 @@ export function TestSendModal({ workspaceId, account, onClose, onSent }: Props) 
       const bodyVariables = bodyVarsText
         .split("\n")
         .map((s) => s.trim())
-        .filter((s) => s.length > 0);
+        .filter(Boolean);
 
       const res = await sameOriginJson<{
         ok: boolean;
@@ -105,9 +118,9 @@ export function TestSendModal({ workspaceId, account, onClose, onSent }: Props) 
       });
 
       const detail = res.outboundMessage.metaMessageId
-        ? `Meta Message ID: ${res.outboundMessage.metaMessageId}`
-        : `Queue ID: ${res.outboundMessage.id}`;
-      setResult(`Status: ${res.outboundMessage.status}. ${detail}`);
+        ? `ID: ${res.outboundMessage.metaMessageId}`
+        : `Queue: ${res.outboundMessage.id}`;
+      setResult(`${res.outboundMessage.status} · ${detail}`);
       await onSent();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to send test message.");
@@ -119,75 +132,68 @@ export function TestSendModal({ workspaceId, account, onClose, onSent }: Props) 
   const selectedTemplate = templates.find((t) => t.id === templateId);
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Sync Templates and Send Test Message"
-      onClick={onClose}
-    >
-      <div
-        className="w-full max-w-lg rounded-xl border border-border bg-card text-foreground shadow-2xl max-h-[90vh] overflow-y-auto"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between border-b border-border px-5 py-4">
-          <div>
-            <h2 className="text-base font-semibold">Templates &amp; Test Send</h2>
-            <p className="text-xs text-muted-foreground mt-0.5 font-mono">{account.displayPhoneNumber}</p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-accent cursor-pointer"
-            aria-label="Close"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+    <Dialog open={Boolean(workspaceId && account)} onOpenChange={(next) => !next && onClose()}>
+      <DialogContent className="app-glass max-w-lg max-h-[90vh] overflow-y-auto p-6">
+        <DialogHeader>
+          <DialogTitle className="text-base font-semibold">
+            Test Send{account ? ` · ${account.displayPhoneNumber}` : ""}
+          </DialogTitle>
+        </DialogHeader>
 
-        <form onSubmit={handleSend} className="p-5 space-y-4 text-sm">
+        <form onSubmit={handleSend} className="flex flex-col gap-4 pt-1">
           {error && (
-            <div className="rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-500">
+            <div
+              role="alert"
+              className="rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-600 dark:text-red-300"
+            >
               {error}
             </div>
           )}
           {result && (
-            <div className="rounded-md border border-border bg-secondary px-3 py-2 text-xs break-all">
+            <div className="rounded-md border border-border bg-secondary px-3 py-2 text-xs font-mono break-all">
               {result}
             </div>
           )}
 
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-muted-foreground tabular-nums">
-              {loadingTemplates ? "Loading templates..." : `${templates.length} template(s) synced`}
+            <span className="text-xs text-muted-foreground tabular-nums">
+              {loadingTemplates ? "Loading..." : `${templates.length} templates`}
             </span>
-            <button
+            <Button
               type="button"
+              variant="outline"
+              size="sm"
               onClick={handleSync}
               disabled={syncing}
-              className="h-8 px-3 rounded-md border border-border bg-background hover:bg-accent text-xs font-medium flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />
-              <span>{syncing ? "Syncing..." : "Sync from Meta"}</span>
-            </button>
+              <span>{syncing ? "Syncing..." : "Sync Meta"}</span>
+            </Button>
           </div>
 
-          <label className="space-y-1 block">
-            <span className="text-xs font-medium text-muted-foreground block">Template</span>
-            <select
-              value={templateId}
-              onChange={(e) => setTemplateId(e.target.value)}
-              required
-              className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
+          <div className="flex flex-col gap-1.5">
+            <Label className="text-xs text-muted-foreground">Template</Label>
+            <Select
+              value={templateId || "none"}
+              onValueChange={(v) => setTemplateId(v === "none" ? "" : v)}
             >
-              {templates.length === 0 && <option value="">No templates yet — click Sync from Meta</option>}
-              {templates.map((t) => (
-                <option key={t.id} value={t.id} disabled={t.status !== "APPROVED"}>
-                  {t.name} ({t.language}) — {t.status}
-                </option>
-              ))}
-            </select>
-          </label>
+              <SelectTrigger className="w-full h-9">
+                <SelectValue placeholder="Sync templates first" />
+              </SelectTrigger>
+              <SelectContent className="z-[60]">
+                {templates.length === 0 && (
+                  <SelectItem value="none" disabled>
+                    No templates synced
+                  </SelectItem>
+                )}
+                {templates.map((t) => (
+                  <SelectItem key={t.id} value={t.id} disabled={t.status !== "APPROVED"}>
+                    {t.name} ({t.language}) — {t.status}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
 
           {selectedTemplate?.bodyText && (
             <div className="rounded-md border border-border bg-muted/40 p-3 text-xs text-muted-foreground whitespace-pre-wrap">
@@ -195,70 +201,63 @@ export function TestSendModal({ workspaceId, account, onClose, onSent }: Props) 
             </div>
           )}
 
-          <label className="space-y-1 block">
-            <span className="text-xs font-medium text-muted-foreground block">Recipient WhatsApp Number</span>
-            <input
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="ts-phone" className="text-xs text-muted-foreground">
+              Recipient Number
+            </Label>
+            <Input
+              id="ts-phone"
               type="text"
               required
               value={recipientPhone}
               onChange={(e) => setRecipientPhone(e.target.value)}
               placeholder="+263771234567"
-              className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm font-mono"
+              className="font-mono"
             />
-          </label>
+          </div>
 
-          <label className="space-y-1 block">
-            <span className="text-xs font-medium text-muted-foreground block">
-              Body Variables (optional, one per line for {"{{1}}"}, {"{{2}}"}...)
-            </span>
-            <textarea
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="ts-vars" className="text-xs text-muted-foreground">
+              Variables (one per line)
+            </Label>
+            <Textarea
+              id="ts-vars"
               rows={2}
               value={bodyVarsText}
               onChange={(e) => setBodyVarsText(e.target.value)}
-              placeholder="Leave empty for hello_world"
-              className="w-full rounded-md border border-input bg-background px-3 py-2 text-xs font-mono"
+              placeholder="Optional"
+              className="text-xs font-mono"
             />
-          </label>
-
-          <div className="flex items-center gap-6 text-xs">
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="radio"
-                name="sendMode"
-                checked={mode === "send_now"}
-                onChange={() => setMode("send_now")}
-              />
-              <span>Send immediately</span>
-            </label>
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="radio"
-                name="sendMode"
-                checked={mode === "queue"}
-                onChange={() => setMode("queue")}
-              />
-              <span>Queue for spaced worker</span>
-            </label>
           </div>
 
-          <div className="flex items-center justify-end gap-2 border-t border-border pt-4">
-            <button
-              type="button"
-              onClick={onClose}
-              className="h-9 px-3 rounded-md border border-border text-xs font-medium hover:bg-accent cursor-pointer"
-            >
+          <Tabs value={mode} onValueChange={(v) => setMode(v as "send_now" | "queue")}>
+            <TabsList className="w-full">
+              <TabsTrigger value="send_now" className="flex-1 text-xs">
+                Send Now
+              </TabsTrigger>
+              <TabsTrigger value="queue" className="flex-1 text-xs">
+                Queue
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
+
+          <Separator />
+
+          <div className="flex items-center justify-end gap-2">
+            <Button type="button" variant="outline" size="sm" onClick={onClose}>
               Close
-            </button>
-            <button
+            </Button>
+            <Button
               type="submit"
+              size="sm"
               disabled={sending || !templateId}
-              className="btn-brand h-9 px-4 rounded-md text-xs font-semibold disabled:opacity-50 cursor-pointer"
+              className="btn-brand font-semibold"
             >
-              {sending ? "Sending..." : mode === "send_now" ? "Send Test Message" : "Queue Test Message"}
-            </button>
+              {sending ? "Sending..." : mode === "send_now" ? "Send" : "Queue"}
+            </Button>
           </div>
         </form>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }

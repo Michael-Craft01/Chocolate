@@ -1,9 +1,26 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
-import { X } from "lucide-react";
+import React, { useCallback, useState } from "react";
 import { sameOriginJson } from "@/lib/api";
 import type { WorkspaceRow } from "./types";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Separator } from "@/components/ui/separator";
 
 interface Props {
   workspace: WorkspaceRow | null;
@@ -12,7 +29,9 @@ interface Props {
 }
 
 export function ConnectWhatsAppModal({ workspace, onClose, onConnected }: Props) {
-  const [purpose, setPurpose] = useState<"OUTREACH_B2B" | "VIP_BROADCAST" | "MAIN_RESERVATION">("OUTREACH_B2B");
+  const [purpose, setPurpose] = useState<"OUTREACH_B2B" | "VIP_BROADCAST" | "MAIN_RESERVATION">(
+    "OUTREACH_B2B"
+  );
   const [connectionType, setConnectionType] = useState<"CLOUD_API" | "COEXISTENCE">("CLOUD_API");
   const [displayPhoneNumber, setDisplayPhoneNumber] = useState("");
   const [wabaId, setWabaId] = useState("");
@@ -34,19 +53,9 @@ export function ConnectWhatsAppModal({ workspace, onClose, onConnected }: Props)
     onClose();
   }, [onClose]);
 
-  useEffect(() => {
-    if (!workspace) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") handleClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [workspace, handleClose]);
-
-  if (!workspace) return null;
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!workspace) return;
     setSubmitting(true);
     setError(null);
     try {
@@ -85,111 +94,111 @@ export function ConnectWhatsAppModal({ workspace, onClose, onConnected }: Props)
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Connect WhatsApp Number"
-      onClick={handleClose}
-    >
-      <div
-        className="w-full max-w-lg rounded-xl border border-border bg-card text-foreground shadow-2xl max-h-[90vh] overflow-y-auto"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between border-b border-border px-5 py-4">
-          <div>
-            <h2 className="text-base font-semibold">Connect WhatsApp Number</h2>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Workspace: {workspace.name}. Access token is encrypted server-side with AES-256-GCM.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={handleClose}
-            className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-accent cursor-pointer"
-            aria-label="Close"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+    <Dialog open={Boolean(workspace)} onOpenChange={(next) => !next && handleClose()}>
+      <DialogContent className="app-glass max-w-lg max-h-[90vh] overflow-y-auto p-6">
+        <DialogHeader>
+          <DialogTitle className="text-base font-semibold">
+            Connect WhatsApp{workspace ? ` · ${workspace.name}` : ""}
+          </DialogTitle>
+        </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="p-5 space-y-4 text-sm" autoComplete="off">
+        <form onSubmit={handleSubmit} className="flex flex-col gap-4 pt-1" autoComplete="off">
           {error && (
-            <div className="rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-500">
+            <div
+              role="alert"
+              className="rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-600 dark:text-red-300"
+            >
               {error}
             </div>
           )}
 
           <div className="grid grid-cols-2 gap-3">
-            <label className="space-y-1">
-              <span className="text-xs font-medium text-muted-foreground block">Purpose</span>
-              <select
-                value={purpose}
-                onChange={(e) => setPurpose(e.target.value as typeof purpose)}
-                className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
-              >
-                <option value="OUTREACH_B2B">B2B Outreach</option>
-                <option value="VIP_BROADCAST">VIP Club Broadcast</option>
-                <option value="MAIN_RESERVATION">Main / Reservations</option>
-              </select>
-            </label>
+            <div className="flex flex-col gap-1.5">
+              <Label className="text-xs text-muted-foreground">Purpose</Label>
+              <Select value={purpose} onValueChange={(v) => setPurpose(v as typeof purpose)}>
+                <SelectTrigger className="w-full h-9">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="z-[60]">
+                  <SelectItem value="OUTREACH_B2B">B2B Outreach</SelectItem>
+                  <SelectItem value="VIP_BROADCAST">VIP Broadcast</SelectItem>
+                  <SelectItem value="MAIN_RESERVATION">Reservations</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
 
-            <label className="space-y-1">
-              <span className="text-xs font-medium text-muted-foreground block">Connection Type</span>
-              <select
+            <div className="flex flex-col gap-1.5">
+              <Label className="text-xs text-muted-foreground">Type</Label>
+              <Select
                 value={connectionType}
-                onChange={(e) => setConnectionType(e.target.value as typeof connectionType)}
-                className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
+                onValueChange={(v) => setConnectionType(v as typeof connectionType)}
               >
-                <option value="CLOUD_API">Cloud API</option>
-                <option value="COEXISTENCE">Coexistence (App + API)</option>
-              </select>
-            </label>
+                <SelectTrigger className="w-full h-9">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="z-[60]">
+                  <SelectItem value="CLOUD_API">Cloud API</SelectItem>
+                  <SelectItem value="COEXISTENCE">Coexistence</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
           </div>
 
-          <label className="space-y-1 block">
-            <span className="text-xs font-medium text-muted-foreground block">Display Phone Number</span>
-            <input
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="wa-phone" className="text-xs text-muted-foreground">
+              Display Number
+            </Label>
+            <Input
+              id="wa-phone"
               type="text"
               required
               value={displayPhoneNumber}
               onChange={(e) => setDisplayPhoneNumber(e.target.value)}
-              placeholder="+15551234567"
-              className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm font-mono"
+              placeholder="+263771234567"
+              className="font-mono"
             />
-          </label>
+          </div>
 
           <div className="grid grid-cols-2 gap-3">
-            <label className="space-y-1">
-              <span className="text-xs font-medium text-muted-foreground block">Meta WABA ID</span>
-              <input
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="wa-waba" className="text-xs text-muted-foreground">
+                WABA ID
+              </Label>
+              <Input
+                id="wa-waba"
                 type="text"
                 required
                 pattern="\d{5,32}"
                 value={wabaId}
                 onChange={(e) => setWabaId(e.target.value.trim())}
                 placeholder="Digits only"
-                className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm font-mono"
+                className="font-mono"
               />
-            </label>
+            </div>
 
-            <label className="space-y-1">
-              <span className="text-xs font-medium text-muted-foreground block">Meta Phone Number ID</span>
-              <input
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="wa-pnid" className="text-xs text-muted-foreground">
+                Phone Number ID
+              </Label>
+              <Input
+                id="wa-pnid"
                 type="text"
                 required
                 pattern="\d{5,32}"
                 value={phoneNumberId}
                 onChange={(e) => setPhoneNumberId(e.target.value.trim())}
                 placeholder="Digits only"
-                className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm font-mono"
+                className="font-mono"
               />
-            </label>
+            </div>
           </div>
 
-          <label className="space-y-1 block">
-            <span className="text-xs font-medium text-muted-foreground block">Meta Access Token</span>
-            <input
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="wa-token" className="text-xs text-muted-foreground">
+              Meta Access Token
+            </Label>
+            <Input
+              id="wa-token"
               type="password"
               required
               minLength={20}
@@ -197,106 +206,109 @@ export function ConnectWhatsAppModal({ workspace, onClose, onConnected }: Props)
               autoComplete="new-password"
               value={accessToken}
               onChange={(e) => setAccessToken(e.target.value)}
-              placeholder="System User or temporary test token"
-              className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm font-mono"
+              placeholder="Encrypted with AES-256-GCM"
+              className="font-mono"
             />
-          </label>
+          </div>
 
           <div className="grid grid-cols-5 gap-2">
-            <label className="space-y-1">
-              <span className="text-[11px] font-medium text-muted-foreground block">Cap/Day</span>
-              <input
+            <div className="flex flex-col gap-1">
+              <Label className="text-[11px] text-muted-foreground">Cap</Label>
+              <Input
                 type="number"
                 min={1}
                 max={250}
                 value={dailySendCap}
                 onChange={(e) => setDailySendCap(Number(e.target.value))}
-                className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs"
+                className="h-8 px-2 text-xs tabular-nums"
               />
-            </label>
-            <label className="space-y-1">
-              <span className="text-[11px] font-medium text-muted-foreground block">Start Hr</span>
-              <input
+            </div>
+            <div className="flex flex-col gap-1">
+              <Label className="text-[11px] text-muted-foreground">Start</Label>
+              <Input
                 type="number"
                 min={0}
                 max={23}
                 value={sendWindowStartHour}
                 onChange={(e) => setSendWindowStartHour(Number(e.target.value))}
-                className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs"
+                className="h-8 px-2 text-xs tabular-nums"
               />
-            </label>
-            <label className="space-y-1">
-              <span className="text-[11px] font-medium text-muted-foreground block">End Hr</span>
-              <input
+            </div>
+            <div className="flex flex-col gap-1">
+              <Label className="text-[11px] text-muted-foreground">End</Label>
+              <Input
                 type="number"
                 min={1}
                 max={24}
                 value={sendWindowEndHour}
                 onChange={(e) => setSendWindowEndHour(Number(e.target.value))}
-                className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs"
+                className="h-8 px-2 text-xs tabular-nums"
               />
-            </label>
-            <label className="space-y-1">
-              <span className="text-[11px] font-medium text-muted-foreground block">Min (m)</span>
-              <input
+            </div>
+            <div className="flex flex-col gap-1">
+              <Label className="text-[11px] text-muted-foreground">Min (m)</Label>
+              <Input
                 type="number"
                 min={1}
                 max={180}
                 value={minGapMinutes}
                 onChange={(e) => setMinGapMinutes(Number(e.target.value))}
-                className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs"
+                className="h-8 px-2 text-xs tabular-nums"
               />
-            </label>
-            <label className="space-y-1">
-              <span className="text-[11px] font-medium text-muted-foreground block">Max (m)</span>
-              <input
+            </div>
+            <div className="flex flex-col gap-1">
+              <Label className="text-[11px] text-muted-foreground">Max (m)</Label>
+              <Input
                 type="number"
                 min={1}
                 max={240}
                 value={maxGapMinutes}
                 onChange={(e) => setMaxGapMinutes(Number(e.target.value))}
-                className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs"
+                className="h-8 px-2 text-xs tabular-nums"
               />
-            </label>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-6 text-xs">
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
+          <div className="flex flex-wrap items-center gap-6">
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id="wa-verify"
                 checked={verifyWithMeta}
-                onChange={(e) => setVerifyWithMeta(e.target.checked)}
+                onCheckedChange={(checked) => setVerifyWithMeta(checked === true)}
               />
-              <span>Verify credentials live with Meta Graph API</span>
-            </label>
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
+              <Label htmlFor="wa-verify" className="text-xs font-normal cursor-pointer">
+                Verify with Meta
+              </Label>
+            </div>
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id="wa-auto"
                 checked={autoSendEnabled}
-                onChange={(e) => setAutoSendEnabled(e.target.checked)}
+                onCheckedChange={(checked) => setAutoSendEnabled(checked === true)}
               />
-              <span>Enable Auto Send</span>
-            </label>
+              <Label htmlFor="wa-auto" className="text-xs font-normal cursor-pointer">
+                Auto-send
+              </Label>
+            </div>
           </div>
 
-          <div className="flex items-center justify-end gap-2 border-t border-border pt-4">
-            <button
-              type="button"
-              onClick={handleClose}
-              className="h-9 px-3 rounded-md border border-border text-xs font-medium hover:bg-accent cursor-pointer"
-            >
+          <Separator />
+
+          <div className="flex items-center justify-end gap-2">
+            <Button type="button" variant="outline" size="sm" onClick={handleClose}>
               Cancel
-            </button>
-            <button
+            </Button>
+            <Button
               type="submit"
+              size="sm"
               disabled={submitting}
-              className="btn-brand h-9 px-4 rounded-md text-xs font-semibold disabled:opacity-50 cursor-pointer"
+              className="btn-brand font-semibold"
             >
-              {submitting ? "Connecting..." : "Connect Number"}
-            </button>
+              {submitting ? "Connecting..." : "Connect"}
+            </Button>
           </div>
         </form>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }

@@ -1,8 +1,17 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { X } from "lucide-react";
 import { sameOriginJson } from "@/lib/api";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Separator } from "@/components/ui/separator";
 
 interface Props {
   open: boolean;
@@ -49,14 +58,7 @@ export function WorkspaceOnboardingModal({
     if (!open) return;
     setOwnerInput((prev) => prev || defaultOwnerEmail || defaultOwnerId);
     setError(null);
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, defaultOwnerEmail, defaultOwnerId, onClose]);
-
-  if (!open) return null;
+  }, [open, defaultOwnerEmail, defaultOwnerId]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -104,45 +106,29 @@ export function WorkspaceOnboardingModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Create Client Workspace"
-      onClick={onClose}
-    >
-      <div
-        className="w-full max-w-lg rounded-xl border border-border bg-card text-foreground shadow-2xl max-h-[90vh] overflow-y-auto"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between border-b border-border px-5 py-4">
-          <div>
-            <h2 className="text-base font-semibold">New Client Workspace</h2>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Isolated limits, WhatsApp numbers, and NFC/QR VIP club per client.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-accent cursor-pointer"
-            aria-label="Close"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+      <DialogContent className="app-glass max-w-lg max-h-[90vh] overflow-y-auto p-6">
+        <DialogHeader>
+          <DialogTitle className="text-base font-semibold">New Client</DialogTitle>
+        </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="p-5 space-y-4 text-sm">
+        <form onSubmit={handleSubmit} className="flex flex-col gap-4 pt-1">
           {error && (
-            <div className="rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-500">
+            <div
+              role="alert"
+              className="rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-600 dark:text-red-300"
+            >
               {error}
             </div>
           )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <label className="space-y-1">
-              <span className="text-xs font-medium text-muted-foreground block">Workspace Name</span>
-              <input
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="ws-name" className="text-xs text-muted-foreground">
+                Name
+              </Label>
+              <Input
+                id="ws-name"
                 type="text"
                 required
                 maxLength={120}
@@ -152,13 +138,15 @@ export function WorkspaceOnboardingModal({
                   if (!slugTouched) setSlug(slugifyName(e.target.value));
                 }}
                 placeholder="Bistro Harare"
-                className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
               />
-            </label>
+            </div>
 
-            <label className="space-y-1">
-              <span className="text-xs font-medium text-muted-foreground block">Slug</span>
-              <input
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="ws-slug" className="text-xs text-muted-foreground">
+                Slug
+              </Label>
+              <Input
+                id="ws-slug"
                 type="text"
                 required
                 pattern="[a-z0-9][a-z0-9-]{1,48}"
@@ -168,170 +156,184 @@ export function WorkspaceOnboardingModal({
                   setSlug(e.target.value.toLowerCase());
                 }}
                 placeholder="bistro-harare"
-                className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm font-mono"
+                className="font-mono"
               />
-            </label>
+            </div>
           </div>
 
-          <label className="space-y-1 block">
-            <span className="text-xs font-medium text-muted-foreground block">
-              Owner Email or User ID
-            </span>
-            <input
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="ws-owner" className="text-xs text-muted-foreground">
+              Owner Email or ID
+            </Label>
+            <Input
+              id="ws-owner"
               type="text"
               required
               value={ownerInput}
               onChange={(e) => setOwnerInput(e.target.value)}
-              placeholder="owner@restaurant.com or Supabase User ID"
-              className="w-full h-9 rounded-md border border-input bg-background px-3 text-xs font-mono"
+              placeholder="owner@restaurant.com"
+              className="text-xs font-mono"
             />
-          </label>
+          </div>
 
           <div className="grid grid-cols-3 gap-3">
-            <label className="space-y-1">
-              <span className="text-xs font-medium text-muted-foreground block">Industry</span>
-              <input
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="ws-ind" className="text-xs text-muted-foreground">
+                Industry
+              </Label>
+              <Input
+                id="ws-ind"
                 type="text"
                 maxLength={60}
                 value={industry}
                 onChange={(e) => setIndustry(e.target.value)}
-                className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
               />
-            </label>
-
-            <label className="space-y-1">
-              <span className="text-xs font-medium text-muted-foreground block">Timezone</span>
-              <input
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="ws-tz" className="text-xs text-muted-foreground">
+                Timezone
+              </Label>
+              <Input
+                id="ws-tz"
                 type="text"
                 value={timezone}
                 onChange={(e) => setTimezone(e.target.value)}
-                className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
               />
-            </label>
-
-            <label className="space-y-1">
-              <span className="text-xs font-medium text-muted-foreground block">Country</span>
-              <input
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="ws-cc" className="text-xs text-muted-foreground">
+                Country
+              </Label>
+              <Input
+                id="ws-cc"
                 type="text"
                 maxLength={2}
                 value={countryCode}
                 onChange={(e) => setCountryCode(e.target.value.toUpperCase())}
-                className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm uppercase"
+                className="uppercase"
               />
-            </label>
+            </div>
           </div>
 
           <div className="grid grid-cols-3 gap-3">
-            <label className="space-y-1">
-              <span className="text-xs font-medium text-muted-foreground block">Monthly Target</span>
-              <input
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="ws-target" className="text-xs text-muted-foreground">
+                Monthly Target
+              </Label>
+              <Input
+                id="ws-target"
                 type="number"
                 min={0}
                 max={10000}
                 value={monthlyB2bTarget}
                 onChange={(e) => setMonthlyB2bTarget(Number(e.target.value))}
-                className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
+                className="tabular-nums"
               />
-            </label>
-
-            <label className="space-y-1">
-              <span className="text-xs font-medium text-muted-foreground block">Daily Lead Limit</span>
-              <input
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="ws-daily" className="text-xs text-muted-foreground">
+                Daily Limit
+              </Label>
+              <Input
+                id="ws-daily"
                 type="number"
                 min={0}
                 max={500}
                 value={dailyLeadLimit}
                 onChange={(e) => setDailyLeadLimit(Number(e.target.value))}
-                className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
+                className="tabular-nums"
               />
-            </label>
-
-            <label className="space-y-1">
-              <span className="text-xs font-medium text-muted-foreground block">Leads / Cycle</span>
-              <input
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="ws-cycle" className="text-xs text-muted-foreground">
+                Leads / Cycle
+              </Label>
+              <Input
+                id="ws-cycle"
                 type="number"
                 min={1}
                 max={200}
                 value={leadsPerCycle}
                 onChange={(e) => setLeadsPerCycle(Number(e.target.value))}
-                className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
+                className="tabular-nums"
               />
-            </label>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <label className="space-y-1">
-              <span className="text-xs font-medium text-muted-foreground block">
-                Venue Address / Suburb (optional)
-              </span>
-              <input
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="ws-addr" className="text-xs text-muted-foreground">
+                Address (optional)
+              </Label>
+              <Input
+                id="ws-addr"
                 type="text"
                 maxLength={240}
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
-                placeholder="Sam Levy's Village, Borrowdale, Harare"
-                className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
+                placeholder="Borrowdale, Harare"
               />
-            </label>
-
-            <label className="space-y-1">
-              <span className="text-xs font-medium text-muted-foreground block">
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="ws-tag" className="text-xs text-muted-foreground">
                 Tagline (optional)
-              </span>
-              <input
+              </Label>
+              <Input
+                id="ws-tag"
                 type="text"
                 maxLength={160}
                 value={tagline}
                 onChange={(e) => setTagline(e.target.value)}
-                placeholder="Wood-fired grill & cocktails"
-                className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
+                placeholder="Wood-fired grill"
               />
-            </label>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <label className="space-y-1">
-              <span className="text-xs font-medium text-muted-foreground block">Google Review URL (optional HTTPS)</span>
-              <input
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="ws-review" className="text-xs text-muted-foreground">
+                Google Review URL
+              </Label>
+              <Input
+                id="ws-review"
                 type="url"
                 value={googleReviewUrl}
                 onChange={(e) => setGoogleReviewUrl(e.target.value)}
                 placeholder="https://g.page/r/..."
-                className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
               />
-            </label>
-
-            <label className="space-y-1">
-              <span className="text-xs font-medium text-muted-foreground block">Default VIP Perk (optional)</span>
-              <input
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="ws-perk" className="text-xs text-muted-foreground">
+                Default VIP Perk
+              </Label>
+              <Input
+                id="ws-perk"
                 type="text"
                 maxLength={160}
                 value={defaultPerkTitle}
                 onChange={(e) => setDefaultPerkTitle(e.target.value)}
-                placeholder="Free starter on next visit"
-                className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
+                placeholder="Free starter"
               />
-            </label>
+            </div>
           </div>
 
-          <div className="flex items-center justify-end gap-2 border-t border-border pt-4">
-            <button
-              type="button"
-              onClick={onClose}
-              className="h-9 px-3 rounded-md border border-border text-xs font-medium hover:bg-accent cursor-pointer"
-            >
+          <Separator />
+
+          <div className="flex items-center justify-end gap-2">
+            <Button type="button" variant="outline" size="sm" onClick={onClose}>
               Cancel
-            </button>
-            <button
+            </Button>
+            <Button
               type="submit"
+              size="sm"
               disabled={submitting}
-              className="btn-brand h-9 px-4 rounded-md text-xs font-semibold disabled:opacity-50 cursor-pointer"
+              className="btn-brand font-semibold"
             >
-              {submitting ? "Creating..." : "Create Workspace"}
-            </button>
+              {submitting ? "Creating..." : "Create"}
+            </Button>
           </div>
         </form>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }

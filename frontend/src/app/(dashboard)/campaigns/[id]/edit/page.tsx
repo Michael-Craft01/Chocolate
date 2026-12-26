@@ -6,6 +6,8 @@ import { useRouter, useParams } from "next/navigation";
 import { fetchCampaign } from "@/lib/services/campaigns";
 import { CampaignForm } from "@/components/CampaignForm";
 import type { Campaign } from "@/lib/types";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
 
 export default function EditCampaignPage() {
   const router = useRouter();
@@ -21,7 +23,7 @@ export default function EditCampaignPage() {
       const data = await fetchCampaign(id);
       setCampaign(data);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to load search campaign.");
+      setError(err instanceof Error ? err.message : "Failed to load campaign.");
     } finally {
       setLoading(false);
     }
@@ -35,49 +37,43 @@ export default function EditCampaignPage() {
 
   if (loading) {
     return (
-      <div className="py-24 flex flex-col items-center justify-center gap-3">
-        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-        <p className="text-xs text-muted-foreground">Loading campaign settings...</p>
+      <div className="py-24 flex items-center justify-center">
+        <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
       </div>
     );
   }
 
   if (error || !campaign) {
     return (
-      <div className="py-20 text-center space-y-3">
-        <h2 className="text-lg font-bold text-foreground">Campaign unavailable</h2>
-        <p className="text-xs text-muted-foreground">{error || "Campaign not found."}</p>
-        <button
-          type="button"
-          onClick={() => router.push("/campaigns")}
-          className="h-8 px-3 rounded-md border border-border bg-background hover:bg-muted text-xs font-medium text-foreground cursor-pointer"
-        >
-          Back to Campaigns
-        </button>
-      </div>
+      <Card className="app-glass border shadow-none py-14 max-w-md mx-auto">
+        <CardContent className="flex flex-col items-center gap-3 text-center">
+          <h2 className="text-base font-bold text-foreground">Campaign unavailable</h2>
+          {error && <p className="text-xs text-muted-foreground">{error}</p>}
+          <Button type="button" variant="outline" size="sm" onClick={() => router.push("/campaigns")}>
+            Back to Campaigns
+          </Button>
+        </CardContent>
+      </Card>
     );
   }
 
   return (
-    <div className="space-y-8 font-sans max-w-4xl">
-      <div className="space-y-3 border-b border-border pb-5">
-        <button
+    <div className="flex flex-col gap-6 font-sans max-w-4xl mx-auto">
+      <header className="flex flex-col gap-3 border-b border-border/60 pb-5">
+        <Button
           type="button"
+          variant="ghost"
+          size="xs"
           onClick={() => router.back()}
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+          className="w-fit px-2 text-muted-foreground"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           <span>Back</span>
-        </button>
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-foreground">
-            Edit Campaign
-          </h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            Adjust targeting, offer copy, and audience source for {campaign.name}.
-          </p>
-        </div>
-      </div>
+        </Button>
+        <h1 className="text-2xl font-bold tracking-tight text-foreground">
+          Edit {campaign.name}
+        </h1>
+      </header>
 
       <CampaignForm initialData={campaign} isEdit={true} campaignId={id} />
     </div>

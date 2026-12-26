@@ -2,26 +2,52 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import { 
-  Plus, Play, Pause, Trash2, Zap, Loader2, 
-  Settings, RefreshCw, Search, ArrowRight, Info
+import {
+  Plus,
+  Play,
+  Pause,
+  Trash2,
+  Zap,
+  Loader2,
+  Settings,
+  RefreshCw,
+  Search,
+  ArrowRight,
+  Info,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { authJson, sameOriginJson } from "@/lib/api";
-import { fetchCampaigns as fetchCampaignList, updateCampaignStatus, deleteCampaign } from "@/lib/services/campaigns";
+import {
+  fetchCampaigns as fetchCampaignList,
+  updateCampaignStatus,
+  deleteCampaign,
+} from "@/lib/services/campaigns";
 import { runCampaignCycle } from "@/lib/services/cycles";
 import type { Campaign } from "@/lib/types";
 import { toast } from "sonner";
-import { 
-  Sheet, 
-  SheetTrigger, 
-  SheetContent, 
-  SheetHeader, 
-  SheetTitle, 
-  SheetDescription 
-} from "@/components/ui/sheet";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Separator } from "@/components/ui/separator";
+import {
+  Sheet,
+  SheetTrigger,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  SheetDescription,
+} from "@/components/ui/sheet";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 export default function CampaignsPage() {
   const router = useRouter();
@@ -31,7 +57,9 @@ export default function CampaignsPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"ALL" | Campaign["status"]>("ALL");
   const [workspaceFilter, setWorkspaceFilter] = useState("ALL");
-  const [audienceFilter, setAudienceFilter] = useState<"ALL" | "DISCOVERY_ONLY" | "VIP_ONLY" | "BOTH">("ALL");
+  const [audienceFilter, setAudienceFilter] = useState<
+    "ALL" | "DISCOVERY_ONLY" | "VIP_ONLY" | "BOTH"
+  >("ALL");
   const [triggering, setTriggering] = useState<string | null>(null);
   const [dispatchingVip, setDispatchingVip] = useState<string | null>(null);
   const [briefs, setBriefs] = useState<Record<string, string>>({});
@@ -42,7 +70,7 @@ export default function CampaignsPage() {
     setLoadingBrief(id);
     try {
       const { brief } = await authJson<{ brief: string }>(`/api/campaigns/${id}/brief`);
-      setBriefs(prev => ({ ...prev, [id]: brief }));
+      setBriefs((prev) => ({ ...prev, [id]: brief }));
     } catch (err) {
       console.error("Failed to fetch brief:", err);
     } finally {
@@ -55,7 +83,7 @@ export default function CampaignsPage() {
       if (!silent) setLoading(true);
       const data = await fetchCampaignList();
       setCampaigns(data || []);
-    } catch (err: any) {
+    } catch (err) {
       console.error("Failed to fetch campaigns", err);
       toast.error("Failed to retrieve campaigns.");
     } finally {
@@ -68,13 +96,13 @@ export default function CampaignsPage() {
   }, []);
 
   const toggleStatus = async (id: string, currentStatus: string) => {
-    const nextStatus = currentStatus === 'ACTIVE' ? 'PAUSED' : 'ACTIVE';
+    const nextStatus = currentStatus === "ACTIVE" ? "PAUSED" : "ACTIVE";
     setBusyCampaignId(id);
     try {
-      await updateCampaignStatus(id, nextStatus as any);
-      toast.success(`Campaign ${nextStatus === 'PAUSED' ? 'paused' : 'resumed'}.`);
+      await updateCampaignStatus(id, nextStatus as Campaign["status"]);
+      toast.success(`Campaign ${nextStatus === "PAUSED" ? "paused" : "resumed"}.`);
       fetchCampaigns(true);
-    } catch (err: any) {
+    } catch {
       toast.error("Failed to update status.");
     } finally {
       setBusyCampaignId(null);
@@ -88,7 +116,7 @@ export default function CampaignsPage() {
       await deleteCampaign(id);
       toast.success("Campaign deleted.");
       fetchCampaigns(true);
-    } catch (err: any) {
+    } catch {
       toast.error("Failed to delete campaign.");
     } finally {
       setBusyCampaignId(null);
@@ -101,8 +129,8 @@ export default function CampaignsPage() {
       await runCampaignCycle(id);
       toast.success("Discovery sweep queued.");
       fetchCampaigns(true);
-    } catch (err: any) {
-      toast.error(err.message || "Failed to trigger search.");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to trigger search.");
     } finally {
       setTriggering(null);
     }
@@ -125,8 +153,8 @@ export default function CampaignsPage() {
       if (res.skippedSuppressedCount > 0) parts.push(`${res.skippedSuppressedCount} suppressed`);
       toast.success(`VIP outreach (${res.workspaceName}): ${parts.join(", ")}.`);
       fetchCampaigns(true);
-    } catch (err: any) {
-      toast.error(err?.message || "Failed to queue VIP outreach.");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to queue VIP outreach.");
     } finally {
       setDispatchingVip(null);
     }
@@ -157,142 +185,139 @@ export default function CampaignsPage() {
   });
 
   return (
-    <div className="space-y-8 font-sans">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-5">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-foreground">Campaigns</h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            Discovery &amp; VIP outreach.
-          </p>
-        </div>
-        
-        <div className="flex items-center gap-2 shrink-0">
-          <button 
+    <div className="flex flex-col gap-6 font-sans">
+      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-border/60 pb-5">
+        <h1 className="text-2xl font-bold tracking-tight text-foreground">Campaigns</h1>
+
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
             onClick={() => fetchCampaigns(false)}
             disabled={loading}
-            className="h-9 px-3 rounded-md border border-border bg-background hover:bg-muted text-xs font-medium text-foreground flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
             <span>Refresh</span>
-          </button>
-          <Link
-            href="/campaigns/new"
-            className="btn-brand h-9 px-3.5 rounded-md text-xs font-semibold flex items-center gap-2 cursor-pointer"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            <span>New Campaign</span>
-          </Link>
+          </Button>
+          <Button asChild size="sm" className="btn-brand font-semibold">
+            <Link href="/campaigns/new">
+              <Plus className="h-3.5 w-3.5" />
+              <span>New Campaign</span>
+            </Link>
+          </Button>
         </div>
-      </div>
+      </header>
 
-      {/* Filter and Search Bar */}
+      {/* Filter Toolbar */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 flex-1">
           <div className="relative w-full sm:w-64">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-            <input
-              type="text"
-              placeholder="Search campaign or client..."
+            <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+            <Input
+              type="search"
+              placeholder="Search campaigns..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full h-9 pl-9 pr-3 rounded-md border border-input bg-background text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+              className="h-9 pl-9 text-xs app-glass"
             />
           </div>
 
-          <select
-            value={workspaceFilter}
-            onChange={(e) => setWorkspaceFilter(e.target.value)}
-            aria-label="Filter by client"
-            className="h-9 rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
-          >
-            <option value="ALL">All Clients</option>
-            {workspaceOptions.map((ws) => (
-              <option key={ws.id} value={ws.id}>
-                {ws.name}
-              </option>
-            ))}
-          </select>
+          <Select value={workspaceFilter} onValueChange={setWorkspaceFilter}>
+            <SelectTrigger className="h-9 w-[160px] text-xs app-glass" aria-label="Filter by client">
+              <SelectValue placeholder="All Clients" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ALL">All Clients</SelectItem>
+              {workspaceOptions.map((ws) => (
+                <SelectItem key={ws.id} value={ws.id}>
+                  {ws.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
 
-          <select
+          <Select
             value={audienceFilter}
-            onChange={(e) =>
-              setAudienceFilter(
-                e.target.value as "ALL" | "DISCOVERY_ONLY" | "VIP_ONLY" | "BOTH"
-              )
+            onValueChange={(v) =>
+              setAudienceFilter(v as "ALL" | "DISCOVERY_ONLY" | "VIP_ONLY" | "BOTH")
             }
-            aria-label="Filter by audience"
-            className="h-9 rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
           >
-            <option value="ALL">All Audiences</option>
-            <option value="DISCOVERY_ONLY">B2B Discovery</option>
-            <option value="VIP_ONLY">VIP Club</option>
-            <option value="BOTH">B2B + VIP Club</option>
-          </select>
+            <SelectTrigger className="h-9 w-[150px] text-xs app-glass" aria-label="Filter by audience">
+              <SelectValue placeholder="All Audiences" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ALL">All Audiences</SelectItem>
+              <SelectItem value="DISCOVERY_ONLY">B2B Discovery</SelectItem>
+              <SelectItem value="VIP_ONLY">VIP Club</SelectItem>
+              <SelectItem value="BOTH">B2B + VIP</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
 
-        <div className="flex items-center gap-1 self-start lg:self-auto border border-border rounded-md p-0.5 bg-muted/40">
-          {(["ALL", "ACTIVE", "PAUSED"] as const).map((filter) => (
-            <button
-              key={filter}
-              onClick={() => setStatusFilter(filter)}
-              className={`h-7 px-3 rounded text-xs font-medium transition-colors ${
-                statusFilter === filter 
-                  ? "bg-background text-foreground shadow-sm" 
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              {filter.charAt(0) + filter.slice(1).toLowerCase()}
-            </button>
-          ))}
-        </div>
+        <Tabs
+          value={statusFilter}
+          onValueChange={(v) => setStatusFilter(v as "ALL" | Campaign["status"])}
+        >
+          <TabsList className="h-9">
+            <TabsTrigger value="ALL" className="text-xs px-3">
+              All
+            </TabsTrigger>
+            <TabsTrigger value="ACTIVE" className="text-xs px-3">
+              Active
+            </TabsTrigger>
+            <TabsTrigger value="PAUSED" className="text-xs px-3">
+              Paused
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
       </div>
 
       {/* Campaigns List */}
-      <div className="space-y-4">
+      <div className="flex flex-col gap-4">
         {loading ? (
-          <div className="space-y-3">
+          <div className="flex flex-col gap-3">
             {[1, 2, 3].map((i) => (
-              <div key={i} className="h-28 rounded-lg border border-border bg-card animate-pulse" />
+              <Skeleton key={i} className="h-28 w-full rounded-xl" />
             ))}
           </div>
         ) : filteredCampaigns.length === 0 ? (
-          <div className="py-12 text-center rounded-lg border border-dashed border-border bg-card/50 space-y-3">
-            <p className="text-sm font-medium text-foreground">No campaigns found.</p>
-            <p className="text-xs text-muted-foreground">Create a campaign to define target industries and locations.</p>
-            <div>
-              <Link
-                href="/campaigns/new"
-                className="btn-brand inline-flex h-8 px-3.5 rounded-md text-xs font-semibold items-center gap-1.5"
-              >
-                <Plus className="h-3.5 w-3.5" /> New Campaign
-              </Link>
-            </div>
-          </div>
+          <Card className="app-glass border shadow-none py-14">
+            <CardContent className="flex flex-col items-center justify-center gap-3 text-center">
+              <p className="text-sm font-medium text-foreground">No campaigns found</p>
+              <Button asChild size="sm" className="btn-brand font-semibold">
+                <Link href="/campaigns/new">
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>New Campaign</span>
+                </Link>
+              </Button>
+            </CardContent>
+          </Card>
         ) : (
           filteredCampaigns.map((c) => (
-            <div 
+            <Card
               key={c.id}
-              className="rounded-lg border border-border bg-card p-5 space-y-4 hover:border-foreground/40 transition-colors"
+              className="app-glass border shadow-none py-5 gap-4 hover:border-foreground/25 transition-colors"
             >
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <CardHeader className="px-5 flex-col sm:flex-row sm:items-center justify-between gap-3 space-y-0">
                 <div className="space-y-1 min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="text-base font-semibold text-foreground truncate">{c.name}</h2>
-                    <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium border ${
-                      c.status === 'ACTIVE' 
-                        ? 'border-border bg-muted text-foreground' 
-                        : 'border-border text-muted-foreground'
-                    }`}>
+                    <CardTitle className="text-base font-semibold text-foreground truncate">
+                      {c.name}
+                    </CardTitle>
+                    <Badge
+                      variant={c.status === "ACTIVE" ? "default" : "secondary"}
+                      className="text-[10px]"
+                    >
                       {c.status}
-                    </span>
-                    <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium border border-border text-muted-foreground">
+                    </Badge>
+                    <Badge variant="outline" className="text-[10px] text-muted-foreground">
                       {c.audienceSource === "VIP_ONLY"
                         ? "VIP Club"
                         : c.audienceSource === "BOTH"
-                        ? "New + VIP Club"
+                        ? "New + VIP"
                         : "New Leads"}
-                    </span>
+                    </Badge>
                   </div>
                   <p className="text-xs text-muted-foreground truncate">
                     {c.workspace?.id && c.workspace?.name ? (
@@ -303,85 +328,111 @@ export default function CampaignsPage() {
                         >
                           {c.workspace.name}
                         </Link>
-                        {" • "}
+                        {" · "}
                       </>
                     ) : null}
-                    {c.industries.join(", ") || "General"} • {c.locations.join(", ") || "All Locations"}
+                    {c.industries.join(", ") || "General"} ·{" "}
+                    {c.locations.join(", ") || "All Locations"}
                   </p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  {c.workspaceId && (c.audienceSource === "VIP_ONLY" || c.audienceSource === "BOTH") && (
-                    <button
-                      type="button"
-                      onClick={() => handleDispatchVip(c.id)}
-                      disabled={dispatchingVip === c.id}
-                      className="h-8 px-3 rounded-md border border-border bg-background hover:bg-accent disabled:opacity-50 text-xs font-medium text-foreground transition-colors cursor-pointer"
-                    >
-                      {dispatchingVip === c.id ? "Queuing..." : "Queue VIP Outreach"}
-                    </button>
-                  )}
+                  {c.workspaceId &&
+                    (c.audienceSource === "VIP_ONLY" || c.audienceSource === "BOTH") && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => handleDispatchVip(c.id)}
+                        disabled={dispatchingVip === c.id}
+                        className="text-xs"
+                      >
+                        {dispatchingVip === c.id ? "Queuing..." : "Queue VIP"}
+                      </Button>
+                    )}
 
-                  <button
+                  <Button
+                    type="button"
+                    size="sm"
                     onClick={() => handleRunCycle(c.id)}
-                    disabled={triggering === c.id || c.status !== 'ACTIVE'}
-                    className="btn-brand h-8 px-3 rounded-md disabled:opacity-50 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                    disabled={triggering === c.id || c.status !== "ACTIVE"}
+                    className="btn-brand text-xs font-semibold"
                   >
-                    {triggering === c.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Zap className="h-3.5 w-3.5" />}
-                    <span>Run Search</span>
-                  </button>
+                    {triggering === c.id ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Zap className="h-3.5 w-3.5" />
+                    )}
+                    <span>Run</span>
+                  </Button>
 
-                  <button
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon-sm"
                     onClick={() => toggleStatus(c.id, c.status)}
                     disabled={busyCampaignId === c.id}
-                    className="h-8 w-8 rounded-md border border-border flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-accent transition-colors cursor-pointer"
-                    title={c.status === 'ACTIVE' ? "Pause campaign" : "Resume campaign"}
+                    aria-label={c.status === "ACTIVE" ? "Pause campaign" : "Resume campaign"}
                   >
-                    {c.status === 'ACTIVE' ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-                  </button>
+                    {c.status === "ACTIVE" ? (
+                      <Pause className="h-3.5 w-3.5" />
+                    ) : (
+                      <Play className="h-3.5 w-3.5" />
+                    )}
+                  </Button>
 
-                  <Button 
-                    variant="outline" 
-                    size="sm" 
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon-sm"
                     onClick={() => router.push(`/campaigns/${c.id}/edit`)}
-                    className="h-8 px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+                    aria-label="Edit campaign"
                   >
                     <Settings className="h-3.5 w-3.5" />
                   </Button>
 
                   <Sheet>
                     <SheetTrigger asChild>
-                      <Button 
-                        variant="outline" 
-                        size="sm" 
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="icon-sm"
                         onClick={() => fetchBrief(c.id)}
-                        className="h-8 px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground"
-                        title="View Strategy"
+                        aria-label="View strategy brief"
                       >
                         <Info className="h-3.5 w-3.5" />
                       </Button>
                     </SheetTrigger>
-                    <SheetContent className="w-full sm:max-w-md border-l border-border bg-background p-6">
-                      <SheetHeader className="border-b border-border pb-4">
+                    <SheetContent className="app-glass w-full sm:max-w-md border-l p-6">
+                      <SheetHeader className="p-0 pb-4 border-b border-border">
                         <SheetTitle className="text-base font-semibold">{c.name}</SheetTitle>
-                        <SheetDescription className="text-xs text-muted-foreground">
-                          Target parameters and AI discovery profile.
+                        <SheetDescription className="text-xs">
+                          Discovery parameters and brief.
                         </SheetDescription>
                       </SheetHeader>
-                      <ScrollArea className="py-4 space-y-4">
-                        <div className="space-y-3 text-xs">
+                      <ScrollArea className="py-4">
+                        <div className="space-y-4 text-xs">
                           <div>
-                            <span className="font-medium text-foreground">Target Sectors:</span>
-                            <p className="text-muted-foreground mt-0.5">{c.industries.join(", ") || "General"}</p>
+                            <span className="font-semibold text-foreground">Sectors</span>
+                            <p className="text-muted-foreground mt-1">
+                              {c.industries.join(", ") || "General"}
+                            </p>
                           </div>
                           <div>
-                            <span className="font-medium text-foreground">Target Geography:</span>
-                            <p className="text-muted-foreground mt-0.5">{c.locations.join(", ") || "Worldwide"}</p>
+                            <span className="font-semibold text-foreground">Locations</span>
+                            <p className="text-muted-foreground mt-1">
+                              {c.locations.join(", ") || "Worldwide"}
+                            </p>
                           </div>
+                          {loadingBrief === c.id && (
+                            <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+                          )}
                           {briefs[c.id] && (
                             <div>
-                              <span className="font-medium text-foreground">AI Strategy Brief:</span>
-                              <p className="text-muted-foreground mt-0.5 leading-relaxed">{briefs[c.id]}</p>
+                              <span className="font-semibold text-foreground">Strategy Brief</span>
+                              <p className="text-muted-foreground mt-1 leading-relaxed">
+                                {briefs[c.id]}
+                              </p>
                             </div>
                           )}
                         </div>
@@ -389,27 +440,34 @@ export default function CampaignsPage() {
                     </SheetContent>
                   </Sheet>
 
-                  <button
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon-sm"
                     onClick={() => handleDelete(c.id, c.name)}
                     disabled={busyCampaignId === c.id}
-                    className="h-8 w-8 rounded-md border border-border flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-accent transition-colors cursor-pointer"
-                    title="Delete Campaign"
+                    aria-label="Delete campaign"
+                    className="hover:text-destructive"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+                  </Button>
                 </div>
-              </div>
+              </CardHeader>
 
-              <div className="flex items-center justify-between pt-2 border-t border-border text-xs text-muted-foreground">
-                <span>Leads Discovered: <strong className="text-foreground font-semibold">{c._count?.leads || 0}</strong></span>
-                <Link 
-                  href={`/leads?campaignId=${c.id}`}
-                  className="hover:text-foreground flex items-center gap-1 font-medium transition-colors"
-                >
-                  View leads <ArrowRight className="h-3 w-3" />
-                </Link>
-              </div>
-            </div>
+              <Separator />
+
+              <CardFooter className="px-5 flex items-center justify-between text-xs text-muted-foreground">
+                <span className="tabular-nums">
+                  Leads: <strong className="text-foreground font-semibold">{c._count?.leads || 0}</strong>
+                </span>
+                <Button asChild variant="ghost" size="xs" className="text-muted-foreground">
+                  <Link href={`/leads?campaignId=${c.id}`}>
+                    <span>View leads</span>
+                    <ArrowRight className="h-3 w-3" />
+                  </Link>
+                </Button>
+              </CardFooter>
+            </Card>
           ))
         )}
       </div>

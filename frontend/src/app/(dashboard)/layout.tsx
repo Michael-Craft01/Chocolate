@@ -11,12 +11,10 @@ export default function DashboardLayout({
   return (
     <AuthGuard>
       <ActiveCycleListener />
-      <div className="flex h-screen bg-transparent text-foreground selection:bg-primary/30 font-sans">
+      <div className="app-canvas flex h-screen text-foreground selection:bg-primary/20 font-sans overflow-hidden">
         <CommandPalette />
-
         <Sidebar />
-
-        <main className="flex-1 overflow-y-auto bg-background pt-16 lg:pt-8 pb-12 px-6 lg:px-10 custom-scrollbar">
+        <main className="flex-1 overflow-y-auto pt-20 lg:pt-8 pb-12 px-5 sm:px-8 lg:px-10 custom-scrollbar">
           <div className="w-full max-w-6xl mx-auto">{children}</div>
         </main>
       </div>

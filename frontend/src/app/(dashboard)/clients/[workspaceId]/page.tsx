@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, ExternalLink, RefreshCw, Copy, Check, Loader2 } from "lucide-react";
+import { ArrowLeft, ExternalLink, RefreshCw, Loader2 } from "lucide-react";
 import { ApiRequestError, sameOriginJson } from "@/lib/api";
 import {
   VenueMicrositeModal,
@@ -12,6 +12,29 @@ import {
 import { ConnectWhatsAppModal } from "@/components/admin/ConnectWhatsAppModal";
 import { TestSendModal } from "@/components/admin/TestSendModal";
 import type { QrCodeRow, WhatsAppAccountRow, WorkspaceRow } from "@/components/admin/types";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Separator } from "@/components/ui/separator";
+import { Switch } from "@/components/ui/switch";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 type TabKey = "microsite" | "cards" | "vip" | "whatsapp" | "campaigns";
 
@@ -81,13 +104,6 @@ const STATUS_PILL_CLASSES: Record<string, string> = {
   OPTED_OUT: "border-border bg-muted text-muted-foreground",
 };
 
-const THEME_LABELS: Record<string, string> = {
-  crisp_orange: "Classic Editorial",
-  warm_cream: "Maison Cream",
-  noir_gold: "Noir & Gold",
-  emerald_bistro: "Botanical Bistro",
-};
-
 const MONTHS = ["", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 export default function ClientWorkspaceHubPage() {
@@ -99,7 +115,6 @@ export default function ClientWorkspaceHubPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   // VIP & Vouchers state
   const [subscribers, setSubscribers] = useState<SubscriberRow[]>([]);
@@ -132,7 +147,7 @@ export default function ClientWorkspaceHubPage() {
       setWorkspace(data);
     } catch (err) {
       if (err instanceof ApiRequestError && err.status === 404) {
-        setError("Workspace not found or you do not have access to it.");
+        setError("Workspace not found.");
       } else {
         setError(err instanceof Error ? err.message : "Failed to load workspace.");
       }
@@ -173,7 +188,7 @@ export default function ClientWorkspaceHubPage() {
       );
       setClientCampaigns(Array.isArray(rows) ? rows : []);
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : "Failed to load client campaigns.");
+      setNotice(err instanceof Error ? err.message : "Failed to load campaigns.");
     } finally {
       setCampaignsLoading(false);
     }
@@ -204,16 +219,6 @@ export default function ClientWorkspaceHubPage() {
     }
   };
 
-  const handleCopy = async (text: string, id: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedId(id);
-      setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 2000);
-    } catch {
-      setNotice("Could not copy to clipboard.");
-    }
-  };
-
   const redeemVoucher = async (code: string) => {
     if (!workspaceId || !code.trim()) return;
     const normalized = code.trim().toUpperCase();
@@ -224,11 +229,11 @@ export default function ClientWorkspaceHubPage() {
         `/api/workspaces/${encodeURIComponent(workspaceId)}/vouchers/${encodeURIComponent(normalized)}/redeem`,
         { method: "POST" }
       );
-      setNotice(`Voucher ${normalized} redeemed.`);
+      setNotice(`Redeemed ${normalized}.`);
       setManualVoucherCode("");
       await Promise.all([loadVipData(), loadWorkspace()]);
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : `Failed to redeem voucher ${normalized}.`);
+      setNotice(err instanceof Error ? err.message : `Failed to redeem ${normalized}.`);
     } finally {
       setRedeemingCode(null);
     }
@@ -251,7 +256,7 @@ export default function ClientWorkspaceHubPage() {
       setNotice(`Saved limits for "${workspace.name}".`);
       await loadWorkspace();
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : "Failed to save workspace limits.");
+      setNotice(err instanceof Error ? err.message : "Failed to save limits.");
     } finally {
       setSavingLimits(false);
     }
@@ -298,27 +303,27 @@ export default function ClientWorkspaceHubPage() {
 
   if (loading) {
     return (
-      <div className="py-24 text-center space-y-2">
-        <Loader2 className="h-6 w-6 animate-spin mx-auto text-muted-foreground" />
-        <p className="text-xs text-muted-foreground">Loading client workspace...</p>
+      <div className="py-24 flex items-center justify-center">
+        <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
       </div>
     );
   }
 
   if (error || !workspace) {
     return (
-      <div className="space-y-4">
-        <Link
-          href="/clients"
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          <span>Back to Clients</span>
-        </Link>
-        <div className="rounded-lg border border-border bg-card p-8 text-center space-y-2">
-          <p className="text-sm font-semibold text-foreground">Workspace unavailable</p>
-          <p className="text-xs text-muted-foreground">{error || "Could not load workspace."}</p>
-        </div>
+      <div className="flex flex-col gap-4">
+        <Button asChild variant="ghost" size="sm" className="w-fit text-muted-foreground">
+          <Link href="/clients">
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>Clients</span>
+          </Link>
+        </Button>
+        <Card className="app-glass border shadow-none py-10">
+          <CardContent className="text-center space-y-1">
+            <p className="text-sm font-semibold text-foreground">Workspace unavailable</p>
+            <p className="text-xs text-muted-foreground">{error || "Could not load workspace."}</p>
+          </CardContent>
+        </Card>
       </div>
     );
   }
@@ -334,383 +339,371 @@ export default function ClientWorkspaceHubPage() {
       )
     : subscribers;
 
-  const tabs: Array<{ key: TabKey; label: string }> = [
-    { key: "microsite", label: "Microsite & Menu" },
-    { key: "cards", label: `QR / NFC Cards (${workspace.qrCodes.length})` },
-    { key: "vip", label: `VIP Club & Vouchers (${workspace.optedInSubscriberCount})` },
-    { key: "campaigns", label: `Campaigns (${workspace._count.campaigns})` },
-    { key: "whatsapp", label: `WhatsApp & Outreach (${workspace.whatsappAccounts.length})` },
-  ];
+  const hasMenu = workspace.micrositeSummary.menuItemCount > 0;
+  const hasWhatsApp = workspace.whatsappAccounts.some((a) => a.status === "CONNECTED");
+  const hasCampaign = workspace._count.campaigns > 0;
 
   return (
-    <div className="space-y-6 font-sans">
-      <div className="space-y-3 border-b border-border pb-5">
-        <Link
-          href="/clients"
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          <span>All Clients</span>
-        </Link>
+    <div className="flex flex-col gap-6 font-sans">
+      <header className="flex flex-col gap-3 border-b border-border/60 pb-5">
+        <Button asChild variant="ghost" size="xs" className="w-fit px-2 text-muted-foreground">
+          <Link href="/clients">
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>Clients</span>
+          </Link>
+        </Button>
 
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <h1 className="text-2xl font-bold tracking-tight text-foreground truncate">
-                {workspace.name}
-              </h1>
-              <span
-                className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${
-                  workspace.isActive
-                    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                    : "border-border bg-muted text-muted-foreground"
-                }`}
-              >
-                {workspace.isActive ? "Active" : "Paused"}
-              </span>
-            </div>
-            <p className="text-xs text-muted-foreground mt-1 font-mono">
-              {workspace.slug} · {workspace.industry} · {workspace.timezone} ({workspace.countryCode})
-            </p>
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="min-w-0 flex items-center gap-2.5 flex-wrap">
+            <h1 className="text-2xl font-bold tracking-tight text-foreground truncate">
+              {workspace.name}
+            </h1>
+            <Badge
+              variant="outline"
+              className={
+                workspace.isActive
+                  ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                  : "text-muted-foreground"
+              }
+            >
+              {workspace.isActive ? "Active" : "Paused"}
+            </Badge>
+            <span className="text-xs text-muted-foreground font-mono">
+              {workspace.slug}
+            </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <Link
-              href={`/pipeline?workspaceId=${encodeURIComponent(workspace.id)}`}
-              className="h-9 px-3 rounded-md border border-border bg-background hover:bg-muted text-xs font-medium text-foreground inline-flex items-center transition-colors"
-            >
-              Pipeline & Flags
-            </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button asChild variant="outline" size="sm">
+              <Link href={`/pipeline?workspaceId=${encodeURIComponent(workspace.id)}`}>
+                Pipeline
+              </Link>
+            </Button>
             {workspace.primaryQr && (
-              <a
-                href={workspace.primaryQr.publicUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="h-9 px-3 rounded-md border border-border bg-background hover:bg-muted text-xs font-medium text-foreground inline-flex items-center gap-1.5 transition-colors"
-              >
-                <span>Open Live Site</span>
-                <ExternalLink className="h-3.5 w-3.5" />
-              </a>
+              <Button asChild variant="outline" size="sm">
+                <a href={workspace.primaryQr.publicUrl} target="_blank" rel="noreferrer">
+                  <span>Live Site</span>
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              </Button>
             )}
-            <button
+            <Button
               type="button"
+              variant="outline"
+              size="sm"
               onClick={() => {
                 loadWorkspace();
                 if (tab === "vip") loadVipData();
               }}
-              className="h-9 px-3 rounded-md border border-border bg-background hover:bg-muted text-xs font-medium text-foreground inline-flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               <RefreshCw className="h-3.5 w-3.5" />
               <span>Refresh</span>
-            </button>
+            </Button>
           </div>
         </div>
-      </div>
+      </header>
 
       {notice && (
-        <div className="rounded-md border border-border bg-card px-4 py-2.5 text-xs text-foreground flex items-center justify-between gap-3">
+        <div className="rounded-md border border-border app-glass px-4 py-2.5 text-xs text-foreground flex items-center justify-between gap-3">
           <span>{notice}</span>
-          <button
-            type="button"
-            onClick={() => setNotice(null)}
-            className="text-[11px] font-medium text-muted-foreground hover:text-foreground underline cursor-pointer"
-          >
+          <Button type="button" variant="link" size="xs" onClick={() => setNotice(null)}>
             Dismiss
-          </button>
+          </Button>
         </div>
       )}
 
-      {/* Auto-hiding 3-Step Client Setup Readiness Bar */}
-      {(() => {
-        const hasMenu = workspace.micrositeSummary.menuItemCount > 0;
-        const hasWhatsApp = workspace.whatsappAccounts.some((a) => a.status === "CONNECTED");
-        const hasCampaign = workspace._count.campaigns > 0;
-        if (hasMenu && hasWhatsApp && hasCampaign) return null;
-        return (
-          <div className="rounded-lg border border-border bg-card p-4 space-y-3">
-            <p className="text-xs font-semibold text-foreground">Quick Setup Checklist</p>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
-              <button
-                type="button"
-                onClick={() => setTab("microsite")}
-                className={`rounded-md border px-3 py-2 text-left transition-colors cursor-pointer ${
-                  hasMenu
-                    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                    : "border-border bg-background hover:bg-muted text-foreground"
-                }`}
-              >
-                <span className="font-semibold block">{hasMenu ? "Done" : "1."} Add Menu &amp; Photos</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setTab("whatsapp")}
-                className={`rounded-md border px-3 py-2 text-left transition-colors cursor-pointer ${
-                  hasWhatsApp
-                    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                    : "border-border bg-background hover:bg-muted text-foreground"
-                }`}
-              >
-                <span className="font-semibold block">{hasWhatsApp ? "Done" : "2."} Connect WhatsApp</span>
-              </button>
-              <Link
-                href={`/campaigns/new?workspaceId=${workspace.id}`}
-                className={`rounded-md border px-3 py-2 text-left transition-colors block ${
-                  hasCampaign
-                    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                    : "border-border bg-background hover:bg-muted text-foreground"
-                }`}
-              >
-                <span className="font-semibold block">{hasCampaign ? "Done" : "3."} Launch First Campaign</span>
+      {/* Auto-hiding Setup Readiness */}
+      {!(hasMenu && hasWhatsApp && hasCampaign) && (
+        <Card className="app-glass border shadow-none py-4 gap-3">
+          <CardContent className="px-5 flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setTab("microsite")}
+              className={
+                hasMenu
+                  ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                  : ""
+              }
+            >
+              {hasMenu ? "Done: Menu" : "1. Add Menu"}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setTab("whatsapp")}
+              className={
+                hasWhatsApp
+                  ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                  : ""
+              }
+            >
+              {hasWhatsApp ? "Done: WhatsApp" : "2. Connect WhatsApp"}
+            </Button>
+            <Button
+              asChild
+              variant="outline"
+              size="sm"
+              className={
+                hasCampaign
+                  ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                  : ""
+              }
+            >
+              <Link href={`/campaigns/new?workspaceId=${workspace.id}`}>
+                {hasCampaign ? "Done: Campaign" : "3. Launch Campaign"}
               </Link>
-            </div>
-          </div>
-        );
-      })()}
+            </Button>
+          </CardContent>
+        </Card>
+      )}
 
-      {/* KPI Summary */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <div className="rounded-lg border border-border bg-card p-4">
-          <p className="text-[11px] font-medium text-muted-foreground">Opted-In VIPs</p>
-          <p className="text-2xl font-bold tabular-nums text-foreground mt-1">
-            {workspace.optedInSubscriberCount}
-          </p>
-        </div>
-        <div className="rounded-lg border border-border bg-card p-4">
-          <p className="text-[11px] font-medium text-muted-foreground">Vouchers Redeemed</p>
-          <p className="text-2xl font-bold tabular-nums text-foreground mt-1">
-            {workspace.redeemedVoucherCount} / {workspace._count.vouchers}
-          </p>
-        </div>
-        <div className="rounded-lg border border-border bg-card p-4">
-          <p className="text-[11px] font-medium text-muted-foreground">Menu Items (Photos)</p>
-          <p className="text-2xl font-bold tabular-nums text-foreground mt-1">
-            {workspace.micrositeSummary.menuItemCount}{" "}
-            <span className="text-sm font-normal text-muted-foreground">
-              ({workspace.micrositeSummary.menuPhotoCount})
-            </span>
-          </p>
-        </div>
-        <div className="rounded-lg border border-border bg-card p-4">
-          <p className="text-[11px] font-medium text-muted-foreground">Campaigns</p>
-          <p className="text-2xl font-bold tabular-nums text-foreground mt-1">
-            {workspace._count.campaigns}
-          </p>
-        </div>
-      </div>
+      {/* KPIs */}
+      <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <Card className="app-glass border shadow-none py-4 gap-1">
+          <CardContent className="px-5 flex flex-col gap-1">
+            <span className="text-xs text-muted-foreground">VIPs</span>
+            <p className="text-2xl font-bold tabular-nums text-foreground">
+              {workspace.optedInSubscriberCount}
+            </p>
+          </CardContent>
+        </Card>
+        <Card className="app-glass border shadow-none py-4 gap-1">
+          <CardContent className="px-5 flex flex-col gap-1">
+            <span className="text-xs text-muted-foreground">Redeemed</span>
+            <p className="text-2xl font-bold tabular-nums text-foreground">
+              {workspace.redeemedVoucherCount}
+              <span className="text-sm font-normal text-muted-foreground">
+                {" "}
+                / {workspace._count.vouchers}
+              </span>
+            </p>
+          </CardContent>
+        </Card>
+        <Card className="app-glass border shadow-none py-4 gap-1">
+          <CardContent className="px-5 flex flex-col gap-1">
+            <span className="text-xs text-muted-foreground">Menu Items</span>
+            <p className="text-2xl font-bold tabular-nums text-foreground">
+              {workspace.micrositeSummary.menuItemCount}
+            </p>
+          </CardContent>
+        </Card>
+        <Card className="app-glass border shadow-none py-4 gap-1">
+          <CardContent className="px-5 flex flex-col gap-1">
+            <span className="text-xs text-muted-foreground">Campaigns</span>
+            <p className="text-2xl font-bold tabular-nums text-foreground">
+              {workspace._count.campaigns}
+            </p>
+          </CardContent>
+        </Card>
+      </section>
 
       {/* Tabs */}
-      <div className="flex items-center gap-1 border-b border-border overflow-x-auto">
-        {tabs.map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            onClick={() => setTab(t.key)}
-            className={`px-3.5 py-2.5 text-xs font-medium whitespace-nowrap border-b-2 transition-colors cursor-pointer ${
-              tab === t.key
-                ? "border-primary text-foreground"
-                : "border-transparent text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+      <Tabs value={tab} onValueChange={(v) => setTab(v as TabKey)} className="gap-5">
+        <TabsList variant="line" className="w-full justify-start overflow-x-auto no-scrollbar border-b border-border/60 rounded-none pb-2 h-auto gap-5">
+          <TabsTrigger value="microsite" className="flex-none px-0 py-1 text-xs font-medium">
+            Microsite &amp; Menu
+          </TabsTrigger>
+          <TabsTrigger value="cards" className="flex-none px-0 py-1 text-xs font-medium">
+            QR / NFC ({workspace.qrCodes.length})
+          </TabsTrigger>
+          <TabsTrigger value="vip" className="flex-none px-0 py-1 text-xs font-medium">
+            VIP Club ({workspace.optedInSubscriberCount})
+          </TabsTrigger>
+          <TabsTrigger value="campaigns" className="flex-none px-0 py-1 text-xs font-medium">
+            Campaigns ({workspace._count.campaigns})
+          </TabsTrigger>
+          <TabsTrigger value="whatsapp" className="flex-none px-0 py-1 text-xs font-medium">
+            WhatsApp ({workspace.whatsappAccounts.length})
+          </TabsTrigger>
+        </TabsList>
 
-      {/* TAB 1: Microsite & Menu (Inline Full-Width Editor) */}
-      {tab === "microsite" && (
-        <VenueMicrositeModal
-          workspace={workspace}
-          initialTab="profile"
-          inline
-          onClose={() => undefined}
-          onSaved={async (name) => {
-            setNotice(`Updated microsite for "${name}".`);
-            await loadWorkspace();
-          }}
-        />
-      )}
+        <TabsContent value="microsite">
+          <VenueMicrositeModal
+            workspace={workspace}
+            initialTab="profile"
+            inline
+            onClose={() => undefined}
+            onSaved={async (name) => {
+              setNotice(`Updated microsite for "${name}".`);
+              await loadWorkspace();
+            }}
+          />
+        </TabsContent>
 
-      {/* TAB 2: QR / NFC Cards (Inline VIP & QR Editor) */}
-      {tab === "cards" && (
-        <VenueMicrositeModal
-          workspace={workspace}
-          initialTab="vip_qr"
-          inline
-          onClose={() => undefined}
-          onSaved={async (name) => {
-            setNotice(`Updated QR & VIP pass for "${name}".`);
-            await loadWorkspace();
-          }}
-        />
-      )}
+        <TabsContent value="cards">
+          <VenueMicrositeModal
+            workspace={workspace}
+            initialTab="vip_qr"
+            inline
+            onClose={() => undefined}
+            onSaved={async (name) => {
+              setNotice(`Updated QR & VIP pass for "${name}".`);
+              await loadWorkspace();
+            }}
+          />
+        </TabsContent>
 
-      {/* TAB 3: VIP Club & Vouchers */}
-      {tab === "vip" && (
-        <div className="space-y-6">
-          {/* Quick Voucher Redemption */}
-          <div className="rounded-lg border border-border bg-card p-5 space-y-3">
-            <h2 className="text-sm font-semibold text-foreground">Quick Voucher Redemption</h2>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                redeemVoucher(manualVoucherCode);
-              }}
-              className="flex flex-col sm:flex-row gap-2 max-w-md"
-            >
-              <input
-                type="text"
-                value={manualVoucherCode}
-                onChange={(e) => setManualVoucherCode(e.target.value)}
-                placeholder="Enter voucher code (e.g. VIP-8K3P)"
-                className="h-9 flex-1 rounded-md border border-border bg-background px-3 text-xs font-mono uppercase text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
-              />
-              <button
-                type="submit"
-                disabled={!manualVoucherCode.trim() || redeemingCode !== null}
-                className="btn-brand h-9 px-4 rounded-md text-xs font-semibold cursor-pointer disabled:opacity-50"
+        <TabsContent value="vip" className="flex flex-col gap-5">
+          <Card className="app-glass border shadow-none py-5 gap-3">
+            <CardHeader className="px-5">
+              <CardTitle className="text-sm font-semibold">Redeem Voucher</CardTitle>
+            </CardHeader>
+            <CardContent className="px-5">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  redeemVoucher(manualVoucherCode);
+                }}
+                className="flex flex-wrap items-center gap-2 max-w-md"
               >
-                {redeemingCode ? "Redeeming..." : "Redeem"}
-              </button>
-            </form>
-          </div>
+                <Input
+                  type="text"
+                  value={manualVoucherCode}
+                  onChange={(e) => setManualVoucherCode(e.target.value)}
+                  placeholder="VIP-8K3P"
+                  className="h-9 flex-1 min-w-[180px] text-xs font-mono uppercase"
+                />
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={!manualVoucherCode.trim() || redeemingCode !== null}
+                  className="btn-brand font-semibold"
+                >
+                  {redeemingCode ? "Redeeming..." : "Redeem"}
+                </Button>
+              </form>
+            </CardContent>
+          </Card>
 
-          {/* Subscribers */}
-          <div className="rounded-lg border border-border bg-card p-5 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <h2 className="text-sm font-semibold text-foreground">VIP Club Subscribers</h2>
+          <Card className="app-glass border shadow-none py-5 gap-4">
+            <CardHeader className="px-5 flex-col sm:flex-row sm:items-center justify-between gap-3 space-y-0">
+              <CardTitle className="text-sm font-semibold">Subscribers</CardTitle>
               <div className="flex flex-wrap items-center gap-2">
-                <input
+                <Input
                   type="search"
                   value={subscriberQuery}
                   onChange={(e) => setSubscriberQuery(e.target.value)}
                   placeholder="Filter name or phone..."
-                  className="h-8 rounded-md border border-border bg-background px-2.5 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+                  className="h-8 w-48 text-xs"
                 />
-                <select
+                <Select
                   value={consentFilter}
-                  onChange={(e) =>
-                    setConsentFilter(e.target.value as "ALL" | "OPTED_IN" | "OPTED_OUT")
-                  }
-                  className="h-8 rounded-md border border-border bg-background px-2 text-xs text-foreground"
+                  onValueChange={(v) => setConsentFilter(v as "ALL" | "OPTED_IN" | "OPTED_OUT")}
                 >
-                  <option value="ALL">All Statuses</option>
-                  <option value="OPTED_IN">Opted In</option>
-                  <option value="OPTED_OUT">Opted Out</option>
-                </select>
+                  <SelectTrigger className="h-8 w-36 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ALL">All Statuses</SelectItem>
+                    <SelectItem value="OPTED_IN">Opted In</SelectItem>
+                    <SelectItem value="OPTED_OUT">Opted Out</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
-            </div>
-
-            {vipLoading ? (
-              <div className="py-10 text-center">
-                <Loader2 className="h-5 w-5 animate-spin mx-auto text-muted-foreground" />
-              </div>
-            ) : filteredSubscribers.length === 0 ? (
-              <p className="text-xs text-muted-foreground py-6 text-center">
-                No subscribers found.
-              </p>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-border text-muted-foreground">
-                      <th className="py-2 pr-3 font-medium">Name</th>
-                      <th className="py-2 pr-3 font-medium">WhatsApp</th>
-                      <th className="py-2 pr-3 font-medium">Status</th>
-                      <th className="py-2 pr-3 font-medium">Birthday</th>
-                      <th className="py-2 pr-3 font-medium">Source</th>
-                      <th className="py-2 font-medium text-right">Joined</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border/70">
+            </CardHeader>
+            <Separator />
+            <CardContent className="px-5">
+              {vipLoading ? (
+                <div className="py-10 flex justify-center">
+                  <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+                </div>
+              ) : filteredSubscribers.length === 0 ? (
+                <p className="text-xs text-muted-foreground py-6 text-center">No subscribers yet.</p>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Name</TableHead>
+                      <TableHead>WhatsApp</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead>Birthday</TableHead>
+                      <TableHead className="text-right">Joined</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
                     {filteredSubscribers.map((sub) => (
-                      <tr key={sub.id}>
-                        <td className="py-2.5 pr-3 font-medium text-foreground">
+                      <TableRow key={sub.id}>
+                        <TableCell className="font-medium text-foreground">
                           {sub.firstName || "Guest"}
-                        </td>
-                        <td className="py-2.5 pr-3 font-mono text-muted-foreground">
+                        </TableCell>
+                        <TableCell className="font-mono text-xs text-muted-foreground">
                           {sub.phoneE164}
-                        </td>
-                        <td className="py-2.5 pr-3">
-                          <span
-                            className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-medium ${
-                              STATUS_PILL_CLASSES[sub.consentStatus] || ""
-                            }`}
+                        </TableCell>
+                        <TableCell>
+                          <Badge
+                            variant="outline"
+                            className={`text-[10px] ${STATUS_PILL_CLASSES[sub.consentStatus] || ""}`}
                           >
                             {sub.consentStatus === "OPTED_IN" ? "Opted In" : "Opted Out"}
-                          </span>
-                        </td>
-                        <td className="py-2.5 pr-3 text-muted-foreground">
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="text-xs text-muted-foreground">
                           {sub.birthdayMonth ? MONTHS[sub.birthdayMonth] || sub.birthdayMonth : "—"}
-                        </td>
-                        <td className="py-2.5 pr-3 text-muted-foreground">
-                          {sub.qrCode?.label || "—"}
-                        </td>
-                        <td className="py-2.5 text-right text-muted-foreground tabular-nums">
+                        </TableCell>
+                        <TableCell className="text-right text-xs text-muted-foreground tabular-nums">
                           {new Date(sub.createdAt).toLocaleDateString()}
-                        </td>
-                      </tr>
+                        </TableCell>
+                      </TableRow>
                     ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
+                  </TableBody>
+                </Table>
+              )}
+            </CardContent>
+          </Card>
 
-          {/* Vouchers Table */}
-          <div className="rounded-lg border border-border bg-card p-5 space-y-4">
-            <h2 className="text-sm font-semibold text-foreground">Issued Vouchers</h2>
-            {vipLoading ? (
-              <div className="py-8 text-center">
-                <Loader2 className="h-5 w-5 animate-spin mx-auto text-muted-foreground" />
-              </div>
-            ) : vouchers.length === 0 ? (
-              <p className="text-xs text-muted-foreground py-6 text-center">
-                No vouchers issued yet.
-              </p>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-border text-muted-foreground">
-                      <th className="py-2 pr-3 font-medium">Code</th>
-                      <th className="py-2 pr-3 font-medium">Perk</th>
-                      <th className="py-2 pr-3 font-medium">Guest</th>
-                      <th className="py-2 pr-3 font-medium">Status</th>
-                      <th className="py-2 font-medium text-right">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border/70">
+          <Card className="app-glass border shadow-none py-5 gap-4">
+            <CardHeader className="px-5">
+              <CardTitle className="text-sm font-semibold">Vouchers</CardTitle>
+            </CardHeader>
+            <Separator />
+            <CardContent className="px-5">
+              {vipLoading ? (
+                <div className="py-8 flex justify-center">
+                  <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+                </div>
+              ) : vouchers.length === 0 ? (
+                <p className="text-xs text-muted-foreground py-6 text-center">No vouchers issued.</p>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Code</TableHead>
+                      <TableHead>Perk</TableHead>
+                      <TableHead>Guest</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead className="text-right">Action</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
                     {vouchers.map((v) => (
-                      <tr key={v.id}>
-                        <td className="py-2.5 pr-3 font-mono font-medium text-foreground">
-                          {v.code}
-                        </td>
-                        <td className="py-2.5 pr-3 text-muted-foreground">{v.perkTitle}</td>
-                        <td className="py-2.5 pr-3 text-muted-foreground">
-                          {v.subscriber?.firstName || "Guest"}{" "}
-                          <span className="font-mono text-[11px]">
-                            {v.subscriber?.phoneE164 || ""}
-                          </span>
-                        </td>
-                        <td className="py-2.5 pr-3">
-                          <span
-                            className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-medium ${
-                              STATUS_PILL_CLASSES[v.status] || ""
-                            }`}
+                      <TableRow key={v.id}>
+                        <TableCell className="font-mono font-medium">{v.code}</TableCell>
+                        <TableCell className="text-xs text-muted-foreground">{v.perkTitle}</TableCell>
+                        <TableCell className="text-xs text-muted-foreground">
+                          {v.subscriber?.firstName || "Guest"}
+                        </TableCell>
+                        <TableCell>
+                          <Badge
+                            variant="outline"
+                            className={`text-[10px] ${STATUS_PILL_CLASSES[v.status] || ""}`}
                           >
                             {v.status}
-                          </span>
-                        </td>
-                        <td className="py-2.5 text-right">
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="text-right">
                           {v.status === "ISSUED" ? (
-                            <button
+                            <Button
                               type="button"
+                              variant="outline"
+                              size="xs"
                               disabled={redeemingCode === v.code}
                               onClick={() => redeemVoucher(v.code)}
-                              className="h-7 px-2.5 rounded-md border border-border bg-background hover:bg-muted text-[11px] font-medium text-foreground cursor-pointer disabled:opacity-50"
                             >
                               {redeemingCode === v.code ? "..." : "Redeem"}
-                            </button>
+                            </Button>
                           ) : v.redeemedAt ? (
                             <span className="text-[11px] text-muted-foreground tabular-nums">
                               {new Date(v.redeemedAt).toLocaleDateString()}
@@ -718,287 +711,269 @@ export default function ClientWorkspaceHubPage() {
                           ) : (
                             <span className="text-[11px] text-muted-foreground">—</span>
                           )}
-                        </td>
-                      </tr>
+                        </TableCell>
+                      </TableRow>
                     ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* TAB: Campaigns */}
-      {tab === "campaigns" && (
-        <div className="rounded-lg border border-border bg-card p-6 space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <h2 className="text-base font-semibold text-foreground">Campaigns</h2>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Launch pre-hydrated B2B discovery and VIP Club campaigns for {workspace.name}.
-              </p>
-            </div>
-            <Link
-              href={`/campaigns/new?workspaceId=${workspace.id}`}
-              className="btn-brand h-9 px-4 rounded-md text-xs font-semibold inline-flex items-center shrink-0"
-            >
-              Launch Campaign
-            </Link>
-          </div>
-
-          {campaignsLoading ? (
-            <div className="py-10 text-center">
-              <Loader2 className="h-5 w-5 animate-spin mx-auto text-muted-foreground" />
-            </div>
-          ) : clientCampaigns.length === 0 ? (
-            <p className="text-xs text-muted-foreground py-6 text-center border border-dashed border-border rounded-md">
-              No campaigns launched for this client yet.
-            </p>
-          ) : (
-            <div className="space-y-3">
-              {clientCampaigns.map((c) => (
-                <div
-                  key={c.id}
-                  className="rounded-md border border-border bg-background p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                >
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-sm font-semibold text-foreground truncate">
-                        {c.name}
-                      </span>
-                      <span className="rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-                        {c.status}
-                      </span>
-                      <span className="rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-                        {c.audienceSource === "VIP_ONLY"
-                          ? "VIP Club"
-                          : c.audienceSource === "BOTH"
-                          ? "B2B + VIP Club"
-                          : "B2B Discovery"}
-                      </span>
-                    </div>
-                    <p className="text-xs text-muted-foreground tabular-nums">
-                      Leads: {c._count?.leads ?? 0} · Outbound: {c._count?.outboundMessages ?? 0} ·{" "}
-                      {c.locations.join(", ")}
-                    </p>
-                  </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => toggleCampaignStatus(c)}
-                      className="h-8 px-3 rounded-md border border-border bg-card hover:bg-muted text-xs font-medium text-foreground cursor-pointer"
-                    >
-                      {c.status === "ACTIVE" ? "Pause" : "Resume"}
-                    </button>
-                    <Link
-                      href={`/campaigns/${c.id}/edit`}
-                      className="h-8 px-3 rounded-md border border-border bg-card hover:bg-muted text-xs font-medium text-foreground inline-flex items-center"
-                    >
-                      Edit
-                    </Link>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* TAB 4: WhatsApp & Limits */}
-      {tab === "whatsapp" && (
-        <div className="space-y-6">
-          <div className="rounded-lg border border-border bg-card p-6 space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div>
-                <h2 className="text-base font-semibold text-foreground">
-                  WhatsApp Cloud API &amp; Coexistence Numbers
-                </h2>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Each number runs an independent spaced dispatch clock, business-hours window, and daily cap.
-                </p>
-              </div>
-              {isAdmin && (
-                <button
-                  type="button"
-                  onClick={() => setConnectWaOpen(true)}
-                  className="btn-brand h-9 px-3.5 rounded-md text-xs font-semibold cursor-pointer shrink-0"
-                >
-                  Connect Number
-                </button>
+                  </TableBody>
+                </Table>
               )}
-            </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
 
-            {workspace.whatsappAccounts.length === 0 ? (
-              <p className="text-xs text-muted-foreground py-6 text-center border border-dashed border-border rounded-md">
-                No WhatsApp numbers connected to this workspace yet.
-              </p>
-            ) : (
-              <div className="space-y-3">
-                {workspace.whatsappAccounts.map((acc) => (
-                  <div
-                    key={acc.id}
-                    className="rounded-md border border-border bg-background p-4 space-y-3"
-                  >
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div className="space-y-1">
+        <TabsContent value="campaigns">
+          <Card className="app-glass border shadow-none py-5 gap-4">
+            <CardHeader className="px-5 flex-row items-center justify-between gap-4 space-y-0">
+              <CardTitle className="text-base font-semibold">Campaigns</CardTitle>
+              <Button asChild size="sm" className="btn-brand font-semibold">
+                <Link href={`/campaigns/new?workspaceId=${workspace.id}`}>Launch Campaign</Link>
+              </Button>
+            </CardHeader>
+            <Separator />
+            <CardContent className="px-5">
+              {campaignsLoading ? (
+                <div className="py-10 flex justify-center">
+                  <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+                </div>
+              ) : clientCampaigns.length === 0 ? (
+                <p className="text-xs text-muted-foreground py-8 text-center">No campaigns yet.</p>
+              ) : (
+                <div className="flex flex-col gap-3">
+                  {clientCampaigns.map((c) => (
+                    <div
+                      key={c.id}
+                      className="rounded-lg border border-border/60 bg-background/50 p-4 flex flex-wrap items-center justify-between gap-3"
+                    >
+                      <div className="space-y-1 min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-mono text-sm font-semibold text-foreground">
-                            {acc.displayPhoneNumber}
+                          <span className="text-sm font-semibold text-foreground truncate">
+                            {c.name}
                           </span>
-                          <span
-                            className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${
-                              STATUS_PILL_CLASSES[acc.status] || STATUS_PILL_CLASSES.DISCONNECTED
-                            }`}
-                          >
-                            {acc.status}
-                          </span>
-                          <span className="rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-                            {acc.purpose}
-                          </span>
-                          <span className="rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-                            {acc.connectionType}
-                          </span>
+                          <Badge variant="secondary" className="text-[10px]">
+                            {c.status}
+                          </Badge>
+                          <Badge variant="outline" className="text-[10px] text-muted-foreground">
+                            {c.audienceSource === "VIP_ONLY"
+                              ? "VIP Club"
+                              : c.audienceSource === "BOTH"
+                              ? "B2B + VIP"
+                              : "B2B Discovery"}
+                          </Badge>
                         </div>
                         <p className="text-xs text-muted-foreground tabular-nums">
-                          Sent today: {acc.sentToday} / {acc.dailySendCap} · Queued: {acc.queuedCount}
-                          {acc.qualityRating ? ` · Quality: ${acc.qualityRating}` : ""}
+                          {c._count?.leads ?? 0} leads · {c._count?.outboundMessages ?? 0} outbound
                         </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => toggleCampaignStatus(c)}
+                        >
+                          {c.status === "ACTIVE" ? "Pause" : "Resume"}
+                        </Button>
+                        <Button asChild variant="outline" size="sm">
+                          <Link href={`/campaigns/${c.id}/edit`}>Edit</Link>
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="whatsapp" className="flex flex-col gap-5">
+          <Card className="app-glass border shadow-none py-5 gap-4">
+            <CardHeader className="px-5 flex-row items-center justify-between gap-4 space-y-0">
+              <CardTitle className="text-base font-semibold">WhatsApp Numbers</CardTitle>
+              {isAdmin && (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => setConnectWaOpen(true)}
+                  className="btn-brand font-semibold"
+                >
+                  Connect Number
+                </Button>
+              )}
+            </CardHeader>
+            <Separator />
+            <CardContent className="px-5">
+              {workspace.whatsappAccounts.length === 0 ? (
+                <p className="text-xs text-muted-foreground py-8 text-center">
+                  No WhatsApp numbers connected.
+                </p>
+              ) : (
+                <div className="flex flex-col gap-3">
+                  {workspace.whatsappAccounts.map((acc) => (
+                    <div
+                      key={acc.id}
+                      className="rounded-lg border border-border/60 bg-background/50 p-4 flex flex-col gap-3"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex flex-col gap-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-mono text-sm font-semibold text-foreground">
+                              {acc.displayPhoneNumber}
+                            </span>
+                            <Badge
+                              variant="outline"
+                              className={`text-[10px] ${
+                                STATUS_PILL_CLASSES[acc.status] || STATUS_PILL_CLASSES.DISCONNECTED
+                              }`}
+                            >
+                              {acc.status}
+                            </Badge>
+                            <Badge variant="secondary" className="text-[10px]">
+                              {acc.purpose}
+                            </Badge>
+                          </div>
+                          <p className="text-xs text-muted-foreground tabular-nums">
+                            {acc.sentToday} / {acc.dailySendCap} today · {acc.queuedCount} queued
+                            {acc.qualityRating ? ` · ${acc.qualityRating}` : ""}
+                          </p>
+                        </div>
+
+                        {isAdmin && (
+                          <div className="flex items-center gap-2">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setTestSendAccount(acc)}
+                            >
+                              Test Send
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled={savingAccountId === acc.id}
+                              onClick={() => saveAccountPacing(acc)}
+                              className="btn-brand font-semibold"
+                            >
+                              {savingAccountId === acc.id ? "Saving..." : "Save"}
+                            </Button>
+                          </div>
+                        )}
                       </div>
 
                       {isAdmin && (
-                        <div className="flex items-center gap-2 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => setTestSendAccount(acc)}
-                            className="h-8 px-3 rounded-md border border-border bg-card hover:bg-muted text-xs font-medium text-foreground cursor-pointer"
-                          >
-                            Test Send
-                          </button>
-                          <button
-                            type="button"
-                            disabled={savingAccountId === acc.id}
-                            onClick={() => saveAccountPacing(acc)}
-                            className="btn-brand h-8 px-3 rounded-md text-xs font-semibold cursor-pointer disabled:opacity-50"
-                          >
-                            {savingAccountId === acc.id ? "Saving..." : "Save Pacing"}
-                          </button>
-                        </div>
+                        <>
+                          <Separator />
+                          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 items-end">
+                            <div className="flex flex-col gap-1">
+                              <Label className="text-[11px] text-muted-foreground">Daily Cap</Label>
+                              <Input
+                                type="number"
+                                min={1}
+                                max={1000}
+                                value={acc.dailySendCap}
+                                onChange={(e) =>
+                                  patchLocalAccount(acc.id, { dailySendCap: Number(e.target.value) })
+                                }
+                                className="h-8 text-xs tabular-nums"
+                              />
+                            </div>
+                            <div className="flex flex-col gap-1">
+                              <Label className="text-[11px] text-muted-foreground">Start Hr</Label>
+                              <Input
+                                type="number"
+                                min={0}
+                                max={23}
+                                value={acc.sendWindowStartHour}
+                                onChange={(e) =>
+                                  patchLocalAccount(acc.id, {
+                                    sendWindowStartHour: Number(e.target.value),
+                                  })
+                                }
+                                className="h-8 text-xs tabular-nums"
+                              />
+                            </div>
+                            <div className="flex flex-col gap-1">
+                              <Label className="text-[11px] text-muted-foreground">End Hr</Label>
+                              <Input
+                                type="number"
+                                min={1}
+                                max={24}
+                                value={acc.sendWindowEndHour}
+                                onChange={(e) =>
+                                  patchLocalAccount(acc.id, {
+                                    sendWindowEndHour: Number(e.target.value),
+                                  })
+                                }
+                                className="h-8 text-xs tabular-nums"
+                              />
+                            </div>
+                            <div className="flex flex-col gap-1">
+                              <Label className="text-[11px] text-muted-foreground">Min Gap</Label>
+                              <Input
+                                type="number"
+                                min={1}
+                                max={240}
+                                value={acc.minGapMinutes}
+                                onChange={(e) =>
+                                  patchLocalAccount(acc.id, { minGapMinutes: Number(e.target.value) })
+                                }
+                                className="h-8 text-xs tabular-nums"
+                              />
+                            </div>
+                            <div className="flex flex-col gap-1">
+                              <Label className="text-[11px] text-muted-foreground">Max Gap</Label>
+                              <Input
+                                type="number"
+                                min={1}
+                                max={240}
+                                value={acc.maxGapMinutes}
+                                onChange={(e) =>
+                                  patchLocalAccount(acc.id, { maxGapMinutes: Number(e.target.value) })
+                                }
+                                className="h-8 text-xs tabular-nums"
+                              />
+                            </div>
+                            <div className="flex items-center gap-2 h-8">
+                              <Switch
+                                id={`auto-${acc.id}`}
+                                checked={acc.autoSendEnabled}
+                                onCheckedChange={(checked) =>
+                                  patchLocalAccount(acc.id, { autoSendEnabled: checked })
+                                }
+                              />
+                              <Label htmlFor={`auto-${acc.id}`} className="text-xs cursor-pointer">
+                                Auto
+                              </Label>
+                            </div>
+                          </div>
+                        </>
                       )}
                     </div>
-
-                    {isAdmin && (
-                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2 border-t border-border pt-3 text-[11px]">
-                        <label className="space-y-1">
-                          <span className="text-muted-foreground block">Daily Cap</span>
-                          <input
-                            type="number"
-                            min={1}
-                            max={1000}
-                            value={acc.dailySendCap}
-                            onChange={(e) =>
-                              patchLocalAccount(acc.id, { dailySendCap: Number(e.target.value) })
-                            }
-                            className="h-8 w-full rounded border border-input bg-card px-2 text-xs tabular-nums"
-                          />
-                        </label>
-                        <label className="space-y-1">
-                          <span className="text-muted-foreground block">Start Hr</span>
-                          <input
-                            type="number"
-                            min={0}
-                            max={23}
-                            value={acc.sendWindowStartHour}
-                            onChange={(e) =>
-                              patchLocalAccount(acc.id, {
-                                sendWindowStartHour: Number(e.target.value),
-                              })
-                            }
-                            className="h-8 w-full rounded border border-input bg-card px-2 text-xs tabular-nums"
-                          />
-                        </label>
-                        <label className="space-y-1">
-                          <span className="text-muted-foreground block">End Hr</span>
-                          <input
-                            type="number"
-                            min={1}
-                            max={24}
-                            value={acc.sendWindowEndHour}
-                            onChange={(e) =>
-                              patchLocalAccount(acc.id, {
-                                sendWindowEndHour: Number(e.target.value),
-                              })
-                            }
-                            className="h-8 w-full rounded border border-input bg-card px-2 text-xs tabular-nums"
-                          />
-                        </label>
-                        <label className="space-y-1">
-                          <span className="text-muted-foreground block">Min Gap (m)</span>
-                          <input
-                            type="number"
-                            min={1}
-                            max={240}
-                            value={acc.minGapMinutes}
-                            onChange={(e) =>
-                              patchLocalAccount(acc.id, { minGapMinutes: Number(e.target.value) })
-                            }
-                            className="h-8 w-full rounded border border-input bg-card px-2 text-xs tabular-nums"
-                          />
-                        </label>
-                        <label className="space-y-1">
-                          <span className="text-muted-foreground block">Max Gap (m)</span>
-                          <input
-                            type="number"
-                            min={1}
-                            max={240}
-                            value={acc.maxGapMinutes}
-                            onChange={(e) =>
-                              patchLocalAccount(acc.id, { maxGapMinutes: Number(e.target.value) })
-                            }
-                            className="h-8 w-full rounded border border-input bg-card px-2 text-xs tabular-nums"
-                          />
-                        </label>
-                        <label className="flex items-center gap-2 self-end h-8 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={acc.autoSendEnabled}
-                            onChange={(e) =>
-                              patchLocalAccount(acc.id, { autoSendEnabled: e.target.checked })
-                            }
-                          />
-                          <span className="text-foreground">Auto-send</span>
-                        </label>
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
 
           {isAdmin && (
-            <div className="rounded-lg border border-border bg-card p-6 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <h3 className="text-sm font-semibold text-foreground">Workspace Limits</h3>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    Control discovery targets and active status for {workspace.name}.
-                  </p>
-                </div>
-                <button
+            <Card className="app-glass border shadow-none py-5 gap-4">
+              <CardHeader className="px-5 flex-row items-center justify-between gap-3 space-y-0">
+                <CardTitle className="text-sm font-semibold">Workspace Limits</CardTitle>
+                <Button
                   type="button"
+                  size="sm"
                   disabled={savingLimits}
                   onClick={saveWorkspaceLimits}
-                  className="btn-brand h-8 px-3.5 rounded-md text-xs font-semibold cursor-pointer disabled:opacity-50 shrink-0"
+                  className="btn-brand font-semibold"
                 >
-                  {savingLimits ? "Saving..." : "Save Limits"}
-                </button>
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
-                <label className="space-y-1">
-                  <span className="text-muted-foreground block">Monthly Target</span>
-                  <input
+                  {savingLimits ? "Saving..." : "Save"}
+                </Button>
+              </CardHeader>
+              <Separator />
+              <CardContent className="px-5 grid grid-cols-2 sm:grid-cols-5 gap-4 items-end">
+                <div className="flex flex-col gap-1.5">
+                  <Label className="text-xs text-muted-foreground">Monthly Target</Label>
+                  <Input
                     type="number"
                     min={0}
                     max={10000}
@@ -1008,12 +983,12 @@ export default function ClientWorkspaceHubPage() {
                         prev ? { ...prev, monthlyB2bTarget: Number(e.target.value) } : prev
                       )
                     }
-                    className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs tabular-nums"
+                    className="h-9 text-xs tabular-nums"
                   />
-                </label>
-                <label className="space-y-1">
-                  <span className="text-muted-foreground block">Daily Lead Limit</span>
-                  <input
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label className="text-xs text-muted-foreground">Daily Limit</Label>
+                  <Input
                     type="number"
                     min={0}
                     max={500}
@@ -1023,12 +998,12 @@ export default function ClientWorkspaceHubPage() {
                         prev ? { ...prev, dailyLeadLimit: Number(e.target.value) } : prev
                       )
                     }
-                    className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs tabular-nums"
+                    className="h-9 text-xs tabular-nums"
                   />
-                </label>
-                <label className="space-y-1">
-                  <span className="text-muted-foreground block">Leads / Cycle</span>
-                  <input
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label className="text-xs text-muted-foreground">Leads / Cycle</Label>
+                  <Input
                     type="number"
                     min={1}
                     max={200}
@@ -1038,40 +1013,41 @@ export default function ClientWorkspaceHubPage() {
                         prev ? { ...prev, leadsPerCycle: Number(e.target.value) } : prev
                       )
                     }
-                    className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs tabular-nums"
+                    className="h-9 text-xs tabular-nums"
                   />
-                </label>
-                <label className="flex items-center gap-2 self-end h-9 cursor-pointer">
-                  <input
-                    type="checkbox"
+                </div>
+                <div className="flex items-center gap-2 h-9">
+                  <Switch
+                    id="ws-active"
                     checked={workspace.isActive}
-                    onChange={(e) =>
-                      setWorkspace((prev) =>
-                        prev ? { ...prev, isActive: e.target.checked } : prev
-                      )
+                    onCheckedChange={(checked) =>
+                      setWorkspace((prev) => (prev ? { ...prev, isActive: checked } : prev))
                     }
                   />
-                  <span className="text-foreground">Active</span>
-                </label>
-                <label className="flex items-center gap-2 self-end h-9 cursor-pointer">
-                  <input
-                    type="checkbox"
+                  <Label htmlFor="ws-active" className="text-xs cursor-pointer">
+                    Active
+                  </Label>
+                </div>
+                <div className="flex items-center gap-2 h-9">
+                  <Switch
+                    id="ws-autodiscovery"
                     checked={workspace.autoDiscoveryEnabled}
-                    onChange={(e) =>
+                    onCheckedChange={(checked) =>
                       setWorkspace((prev) =>
-                        prev ? { ...prev, autoDiscoveryEnabled: e.target.checked } : prev
+                        prev ? { ...prev, autoDiscoveryEnabled: checked } : prev
                       )
                     }
                   />
-                  <span className="text-foreground">Auto-discover</span>
-                </label>
-              </div>
-            </div>
+                  <Label htmlFor="ws-autodiscovery" className="text-xs cursor-pointer">
+                    Auto-discover
+                  </Label>
+                </div>
+              </CardContent>
+            </Card>
           )}
-        </div>
-      )}
+        </TabsContent>
+      </Tabs>
 
-      {/* Existing Modals */}
       <VenueMicrositeModal
         workspace={micrositeTab ? workspace : null}
         initialTab={micrositeTab ?? "profile"}
@@ -1090,7 +1066,7 @@ export default function ClientWorkspaceHubPage() {
             onClose={() => setConnectWaOpen(false)}
             onConnected={async (displayPhone) => {
               setConnectWaOpen(false);
-              setNotice(`Connected WhatsApp number ${displayPhone}.`);
+              setNotice(`Connected ${displayPhone}.`);
               await loadWorkspace();
             }}
           />

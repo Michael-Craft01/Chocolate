@@ -191,3 +191,26 @@ html.dark {
   -webkit-backdrop-filter: blur(24px) saturate(180%);
   border-color: var(--venue-glass-border);
 }
+
+/* --- Agency App Frosted-Glass Theme --- */
+
+.app-canvas {
+  background-color: var(--background);
+  background-image:
+    radial-gradient(90% 60% at 10% 0%, rgba(234, 88, 12, 0.05) 0%, transparent 55%),
+    radial-gradient(80% 50% at 95% 100%, rgba(24, 24, 27, 0.04) 0%, transparent 55%);
+}
+
+html.dark .app-canvas {
+  background-color: var(--background);
+  background-image:
+    radial-gradient(90% 60% at 10% 0%, rgba(249, 115, 22, 0.08) 0%, transparent 55%),
+    radial-gradient(80% 50% at 95% 100%, rgba(255, 255, 255, 0.03) 0%, transparent 55%);
+}
+
+.app-glass {
+  background-color: color-mix(in srgb, var(--card) 78%, transparent);
+  backdrop-filter: blur(20px) saturate(150%);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  border-color: color-mix(in srgb, var(--border) 75%, transparent);
+}
