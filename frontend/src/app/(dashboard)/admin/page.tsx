@@ -3,13 +3,12 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { RefreshCw, ExternalLink, Plus, Loader2 } from "lucide-react";
+import { RefreshCw, ExternalLink, Plus, Search, Activity, Clock, Send, AlertTriangle } from "lucide-react";
 import { ApiRequestError, sameOriginJson } from "@/lib/api";
 import { WorkspaceOnboardingModal } from "@/components/admin/WorkspaceOnboardingModal";
 import type { AdminHealth, CurrentUserInfo, WorkspaceRow } from "@/components/admin/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -18,7 +17,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Separator } from "@/components/ui/separator";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
   TableBody,
@@ -64,13 +63,13 @@ export default function OperationsConsolePage() {
         sameOriginJson<WorkspaceRow[]>("/api/admin/workspaces"),
         sameOriginJson<AdminHealth>("/api/admin/health"),
         sameOriginJson<{ automationMode?: string; autoRunFrequency?: string }>("/api/settings").catch(
-          () => null
+          () => ({} as { automationMode?: string; autoRunFrequency?: string })
         ),
       ]);
       setWorkspaces(wsData);
       setHealth(healthData);
-      setAutomationMode(settingsData?.automationMode || "MANUAL");
-      setAutoRunFrequency(settingsData?.autoRunFrequency || "MANUAL");
+      setAutomationMode(settingsData.automationMode || "MANUAL");
+      setAutoRunFrequency(settingsData.autoRunFrequency || "MANUAL");
       setAuthState("authorized");
     } catch (err) {
       if (err instanceof ApiRequestError) {
@@ -127,7 +126,7 @@ export default function OperationsConsolePage() {
         accountsChecked: number;
       }>("/api/admin/dispatch/run-once", { method: "POST" });
       setNotice(
-        `Tick done: ${res.sentCount} sent, ${res.retriedCount} retried, ${res.suppressedCount} suppressed, ${res.failedCount} failed.`
+        `Tick done: ${res.sentCount} sent · ${res.retriedCount} retried · ${res.suppressedCount} suppressed · ${res.failedCount} failed`
       );
       await loadData();
     } catch (err) {
@@ -149,8 +148,10 @@ export default function OperationsConsolePage() {
 
   return (
     <div className="flex flex-col gap-6 font-sans">
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-border/60 pb-5">
-        <h1 className="text-2xl font-bold tracking-tight text-foreground">Operations</h1>
+      <header className="flex flex-wrap items-center justify-between gap-4">
+        <h1 className="text-[28px] font-bold tracking-[-0.03em] text-foreground">
+          Operations Console
+        </h1>
 
         {authState === "authorized" && (
           <div className="flex flex-wrap items-center gap-2">
@@ -160,6 +161,7 @@ export default function OperationsConsolePage() {
               size="sm"
               onClick={loadData}
               disabled={loading}
+              className="h-9 rounded-full px-3.5 bg-card shadow-none text-xs"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
               <span>Refresh</span>
@@ -169,6 +171,7 @@ export default function OperationsConsolePage() {
               variant="outline"
               size="sm"
               onClick={() => setCreateWorkspaceOpen(true)}
+              className="h-9 rounded-full px-3.5 bg-card shadow-none text-xs"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>New Client</span>
@@ -178,7 +181,7 @@ export default function OperationsConsolePage() {
               size="sm"
               onClick={runDispatchTick}
               disabled={runningTick}
-              className="btn-brand font-semibold"
+              className="btn-brand h-9 rounded-full px-4 text-xs font-semibold"
             >
               {runningTick ? "Running..." : "Run Dispatch Tick"}
             </Button>
@@ -187,25 +190,25 @@ export default function OperationsConsolePage() {
       </header>
 
       {authState === "loading" && (
-        <div className="py-20 flex items-center justify-center">
-          <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          {[1, 2, 3, 4].map((i) => (
+            <Skeleton key={i} className="h-28 rounded-2xl" />
+          ))}
         </div>
       )}
 
       {(authState === "unauthenticated" || authState === "forbidden") && (
-        <Card className="app-glass border shadow-none py-10">
-          <CardContent className="flex flex-col items-center gap-3 text-center">
-            <p className="text-sm font-semibold text-foreground">
-              {authState === "unauthenticated" ? "Sign in required" : "Administrator access required"}
-            </p>
-            {error && <p className="text-xs text-muted-foreground">{error}</p>}
-            <Button asChild size="sm" className="btn-brand font-semibold">
-              <Link href={authState === "unauthenticated" ? "/login?next=/admin" : "/clients"}>
-                {authState === "unauthenticated" ? "Sign in" : "Go to Clients"}
-              </Link>
-            </Button>
-          </CardContent>
-        </Card>
+        <div className="surface-card py-14 px-6 flex flex-col items-center gap-3 text-center">
+          <p className="text-sm font-semibold text-foreground">
+            {authState === "unauthenticated" ? "Sign in required" : "Administrator access required"}
+          </p>
+          {error && <p className="text-xs text-muted-foreground">{error}</p>}
+          <Button asChild size="sm" className="rounded-full bg-foreground text-background px-5">
+            <Link href={authState === "unauthenticated" ? "/login?next=/admin" : "/clients"}>
+              {authState === "unauthenticated" ? "Sign in" : "Go to Clients"}
+            </Link>
+          </Button>
+        </div>
       )}
 
       {authState === "authorized" && (
@@ -213,68 +216,73 @@ export default function OperationsConsolePage() {
           {error && (
             <div
               role="alert"
-              className="rounded-md border border-red-500/30 bg-red-500/10 px-4 py-2.5 text-xs text-red-700 dark:text-red-300"
+              className="rounded-2xl border border-red-500/25 bg-red-500/10 px-4 py-2.5 text-xs text-red-700 dark:text-red-300"
             >
               {error}
             </div>
           )}
 
           {notice && (
-            <div className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-700 dark:text-emerald-300 flex items-center justify-between gap-3">
+            <div className="surface-card px-4 py-2.5 text-xs text-foreground flex items-center justify-between gap-3 border-emerald-500/30">
               <span>{notice}</span>
-              <Button
-                type="button"
-                variant="link"
-                size="xs"
-                onClick={() => setNotice(null)}
-                className="text-emerald-700 dark:text-emerald-300"
-              >
+              <Button type="button" variant="link" size="xs" onClick={() => setNotice(null)}>
                 Dismiss
               </Button>
             </div>
           )}
 
-          {/* Queue Health KPIs */}
+          {/* Queue Health KPIs (Obsidian Hero + 3 White Cards) */}
           {health && (
-            <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-              <Card className="app-glass border shadow-none py-5 gap-1">
-                <CardContent className="px-5 flex flex-col gap-1">
+            <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="surface-obsidian p-5 flex flex-col justify-between gap-4">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-white/70">Sent (24h)</span>
+                  <Send className="h-4 w-4 text-emerald-400" />
+                </div>
+                <p className="text-[32px] font-bold tracking-[-0.03em] leading-none tabular-nums text-white">
+                  {health.queue.sentLast24h}
+                </p>
+              </div>
+
+              <div className="surface-card p-5 flex flex-col justify-between gap-4">
+                <div className="flex items-center justify-between">
                   <span className="text-xs font-medium text-muted-foreground">Queued</span>
-                  <p className="text-2xl font-bold tabular-nums text-foreground">
-                    {health.queue.queuedCount}
-                  </p>
-                </CardContent>
-              </Card>
-              <Card className="app-glass border shadow-none py-5 gap-1">
-                <CardContent className="px-5 flex flex-col gap-1">
+                  <Clock className="h-4 w-4 text-muted-foreground" />
+                </div>
+                <p className="text-[32px] font-bold tracking-[-0.03em] leading-none tabular-nums text-foreground">
+                  {health.queue.queuedCount}
+                </p>
+              </div>
+
+              <div className="surface-card p-5 flex flex-col justify-between gap-4">
+                <div className="flex items-center justify-between">
                   <span className="text-xs font-medium text-muted-foreground">Sending</span>
-                  <p className="text-2xl font-bold tabular-nums text-foreground">
-                    {health.queue.sendingCount}
-                  </p>
-                </CardContent>
-              </Card>
-              <Card className="app-glass border shadow-none py-5 gap-1">
-                <CardContent className="px-5 flex flex-col gap-1">
-                  <span className="text-xs font-medium text-muted-foreground">Sent (24h)</span>
-                  <p className="text-2xl font-bold tabular-nums text-foreground">
-                    {health.queue.sentLast24h}
-                  </p>
-                </CardContent>
-              </Card>
-              <Card className="app-glass border shadow-none py-5 gap-1">
-                <CardContent className="px-5 flex flex-col gap-1">
+                  <Activity className="h-4 w-4 text-muted-foreground" />
+                </div>
+                <p className="text-[32px] font-bold tracking-[-0.03em] leading-none tabular-nums text-foreground">
+                  {health.queue.sendingCount}
+                </p>
+              </div>
+
+              <div className="surface-card p-5 flex flex-col justify-between gap-4">
+                <div className="flex items-center justify-between">
                   <span className="text-xs font-medium text-muted-foreground">Failed (24h)</span>
-                  <p
-                    className={`text-2xl font-bold tabular-nums ${
-                      health.queue.failedLast24h > 0
-                        ? "text-red-600 dark:text-red-400"
-                        : "text-foreground"
+                  <AlertTriangle
+                    className={`h-4 w-4 ${
+                      health.queue.failedLast24h > 0 ? "text-red-500" : "text-muted-foreground"
                     }`}
-                  >
-                    {health.queue.failedLast24h}
-                  </p>
-                </CardContent>
-              </Card>
+                  />
+                </div>
+                <p
+                  className={`text-[32px] font-bold tracking-[-0.03em] leading-none tabular-nums ${
+                    health.queue.failedLast24h > 0
+                      ? "text-red-600 dark:text-red-400"
+                      : "text-foreground"
+                  }`}
+                >
+                  {health.queue.failedLast24h}
+                </p>
+              </div>
             </section>
           )}
 
@@ -283,60 +291,47 @@ export default function OperationsConsolePage() {
             (health.restrictedAccounts.length > 0 || health.staleCoexistence.length > 0) && (
               <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {health.restrictedAccounts.length > 0 && (
-                  <Card className="border border-red-500/30 bg-red-500/5 shadow-none py-4 gap-2">
-                    <CardHeader className="px-5">
-                      <CardTitle className="text-sm font-semibold text-red-700 dark:text-red-300">
-                        Restricted Numbers ({health.restrictedAccounts.length})
-                      </CardTitle>
-                    </CardHeader>
-                    <CardContent className="px-5">
-                      <ul className="space-y-1 text-xs font-mono text-foreground">
-                        {health.restrictedAccounts.map((acc) => (
-                          <li key={acc.id}>
-                            {acc.workspace.name} · {acc.displayPhoneNumber}
-                          </li>
-                        ))}
-                      </ul>
-                    </CardContent>
-                  </Card>
+                  <div className="rounded-2xl border border-red-500/25 bg-red-500/5 p-5 space-y-2">
+                    <h2 className="text-sm font-semibold text-red-700 dark:text-red-300">
+                      Restricted Numbers ({health.restrictedAccounts.length})
+                    </h2>
+                    <ul className="space-y-1 text-xs font-mono text-foreground">
+                      {health.restrictedAccounts.map((acc) => (
+                        <li key={acc.id}>
+                          {acc.workspace.name} · {acc.displayPhoneNumber}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
                 )}
                 {health.staleCoexistence.length > 0 && (
-                  <Card className="border border-amber-500/30 bg-amber-500/5 shadow-none py-4 gap-2">
-                    <CardHeader className="px-5">
-                      <CardTitle className="text-sm font-semibold text-amber-700 dark:text-amber-300">
-                        Stale Check-In ({health.staleCoexistence.length})
-                      </CardTitle>
-                    </CardHeader>
-                    <CardContent className="px-5">
-                      <ul className="space-y-1 text-xs font-mono text-foreground">
-                        {health.staleCoexistence.map((acc) => (
-                          <li key={acc.id}>
-                            {acc.workspace.name} · {acc.displayPhoneNumber}
-                          </li>
-                        ))}
-                      </ul>
-                    </CardContent>
-                  </Card>
+                  <div className="rounded-2xl border border-amber-500/25 bg-amber-500/5 p-5 space-y-2">
+                    <h2 className="text-sm font-semibold text-amber-700 dark:text-amber-300">
+                      Stale Check-In ({health.staleCoexistence.length})
+                    </h2>
+                    <ul className="space-y-1 text-xs font-mono text-foreground">
+                      {health.staleCoexistence.map((acc) => (
+                        <li key={acc.id}>
+                          {acc.workspace.name} · {acc.displayPhoneNumber}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
                 )}
               </section>
             )}
 
-          {/* Discovery Automation */}
-          <Card className="app-glass border shadow-none py-5 gap-4">
-            <CardHeader className="px-5">
-              <CardTitle className="text-base font-semibold text-foreground">
-                Discovery Schedule
-              </CardTitle>
-            </CardHeader>
-            <Separator />
-            <CardContent className="px-5 grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
-              <div className="flex flex-col gap-1.5">
-                <span className="text-xs font-medium text-muted-foreground">Mode</span>
+          {/* Discovery Schedule */}
+          <section className="surface-card p-6 flex flex-col gap-4">
+            <h2 className="text-[15px] font-semibold text-foreground">Discovery Schedule</h2>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="surface-subtle p-3.5 flex flex-col gap-1.5">
+                <span className="text-[11px] font-medium text-muted-foreground">Mode</span>
                 <Select
                   value={automationMode}
                   onValueChange={(val) => updateAutomation("automationMode", val)}
                 >
-                  <SelectTrigger className="w-full h-9">
+                  <SelectTrigger className="w-full h-9 rounded-xl bg-card shadow-none text-xs">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -346,13 +341,13 @@ export default function OperationsConsolePage() {
                   </SelectContent>
                 </Select>
               </div>
-              <div className="flex flex-col gap-1.5">
-                <span className="text-xs font-medium text-muted-foreground">Frequency</span>
+              <div className="surface-subtle p-3.5 flex flex-col gap-1.5">
+                <span className="text-[11px] font-medium text-muted-foreground">Frequency</span>
                 <Select
                   value={autoRunFrequency}
                   onValueChange={(val) => updateAutomation("autoRunFrequency", val)}
                 >
-                  <SelectTrigger className="w-full h-9">
+                  <SelectTrigger className="w-full h-9 rounded-xl bg-card shadow-none text-xs">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -363,37 +358,45 @@ export default function OperationsConsolePage() {
                   </SelectContent>
                 </Select>
               </div>
-              <div className="flex flex-col gap-1 justify-center h-9">
-                <span className="text-xs text-muted-foreground">Dispatch</span>
-                <span className="text-sm font-medium text-foreground">
+              <div className="surface-subtle p-3.5 flex flex-col justify-center gap-1">
+                <span className="text-[11px] font-medium text-muted-foreground">Dispatch Engine</span>
+                <span className="text-sm font-semibold text-foreground">
                   Cloud API · 15m cron
                 </span>
               </div>
-            </CardContent>
-          </Card>
+            </div>
+          </section>
 
-          {/* Client Directory */}
-          <Card className="app-glass border shadow-none py-5 gap-4">
-            <CardHeader className="px-5 flex-col sm:flex-row sm:items-center justify-between gap-3 space-y-0">
-              <CardTitle className="text-base font-semibold text-foreground">
-                Workspaces ({workspaces.length})
-              </CardTitle>
-              <Input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Filter clients..."
-                className="h-8 w-full sm:w-56 text-xs"
-              />
-            </CardHeader>
-            <Separator />
-            <CardContent className="px-5">
-              {filteredWorkspaces.length === 0 ? (
-                <p className="text-xs text-muted-foreground py-6 text-center">No matching workspaces.</p>
-              ) : (
+          {/* Workspaces Directory Table (Skillset style) */}
+          <section className="surface-card overflow-hidden">
+            <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/60">
+              <div className="flex items-center gap-2.5">
+                <h2 className="text-[15px] font-semibold text-foreground">Workspaces</h2>
+                <Badge variant="secondary" className="rounded-full tabular-nums">
+                  {workspaces.length}
+                </Badge>
+              </div>
+              <div className="relative w-full sm:w-64">
+                <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+                <Input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Filter clients..."
+                  className="h-9 rounded-full pl-9 bg-background/60 shadow-none text-xs"
+                />
+              </div>
+            </div>
+
+            {filteredWorkspaces.length === 0 ? (
+              <p className="text-xs text-muted-foreground py-10 text-center">
+                No matching workspaces.
+              </p>
+            ) : (
+              <div className="px-2 py-1">
                 <Table>
                   <TableHeader>
-                    <TableRow>
+                    <TableRow className="hover:bg-transparent">
                       <TableHead>Client</TableHead>
                       <TableHead>Status</TableHead>
                       <TableHead className="text-right">VIPs</TableHead>
@@ -406,34 +409,43 @@ export default function OperationsConsolePage() {
                     {filteredWorkspaces.map((ws) => (
                       <TableRow key={ws.id}>
                         <TableCell>
-                          <span className="font-semibold text-foreground block">{ws.name}</span>
-                          <span className="font-mono text-[11px] text-muted-foreground">
-                            {ws.slug}
-                          </span>
+                          <div className="flex items-center gap-2.5">
+                            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-muted text-[10.5px] font-bold text-foreground">
+                              {ws.name.slice(0, 2).toUpperCase()}
+                            </span>
+                            <div>
+                              <span className="font-semibold text-foreground block text-[13px]">
+                                {ws.name}
+                              </span>
+                              <span className="font-mono text-[10.5px] text-muted-foreground">
+                                {ws.slug}
+                              </span>
+                            </div>
+                          </div>
                         </TableCell>
                         <TableCell>
                           <Badge
                             variant="outline"
                             className={
                               ws.isActive
-                                ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                                : "text-muted-foreground"
+                                ? "rounded-full border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[10.5px]"
+                                : "rounded-full text-muted-foreground text-[10.5px]"
                             }
                           >
                             {ws.isActive ? "Active" : "Paused"}
                           </Badge>
                         </TableCell>
-                        <TableCell className="text-right tabular-nums">
+                        <TableCell className="text-right tabular-nums text-[13px]">
                           {ws._count.subscribers}
                         </TableCell>
-                        <TableCell className="text-right tabular-nums">
+                        <TableCell className="text-right tabular-nums text-[13px]">
                           {ws._count.campaigns}
                         </TableCell>
-                        <TableCell className="text-right tabular-nums">
+                        <TableCell className="text-right tabular-nums text-[13px]">
                           {ws.whatsappAccounts.filter((a) => a.status === "CONNECTED").length}
                         </TableCell>
-                        <TableCell className="text-right whitespace-nowrap">
-                          <Button asChild variant="ghost" size="xs">
+                        <TableCell className="text-right">
+                          <Button asChild variant="outline" size="xs" className="rounded-full px-3 shadow-none">
                             <Link href={`/clients/${ws.id}`}>
                               <span>Open</span>
                               <ExternalLink className="h-3 w-3" />
@@ -444,57 +456,57 @@ export default function OperationsConsolePage() {
                     ))}
                   </TableBody>
                 </Table>
-              )}
-            </CardContent>
-          </Card>
+              </div>
+            )}
+          </section>
 
           {/* Audit Log */}
           {health?.recentAuditLogs && health.recentAuditLogs.length > 0 && (
-            <Card className="app-glass border shadow-none py-5 gap-4">
-              <CardHeader className="px-5 flex-row items-center justify-between gap-3 space-y-0">
-                <CardTitle className="text-base font-semibold text-foreground">
-                  Audit Log ({health.recentAuditLogs.length})
-                </CardTitle>
+            <section className="surface-card overflow-hidden">
+              <div className="p-5 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <h2 className="text-[15px] font-semibold text-foreground">Audit Log</h2>
+                  <Badge variant="secondary" className="rounded-full tabular-nums">
+                    {health.recentAuditLogs.length}
+                  </Badge>
+                </div>
                 <Button
                   type="button"
-                  variant="ghost"
+                  variant="outline"
                   size="sm"
                   onClick={() => setShowAuditLog((prev) => !prev)}
-                  className="text-xs text-muted-foreground"
+                  className="rounded-full px-3.5 text-xs shadow-none"
                 >
                   {showAuditLog ? "Hide" : "Show"}
                 </Button>
-              </CardHeader>
+              </div>
               {showAuditLog && (
-                <>
-                  <Separator />
-                  <CardContent className="px-5">
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Action</TableHead>
-                          <TableHead>Target</TableHead>
-                          <TableHead className="text-right">Time</TableHead>
+                <div className="border-t border-border/60 px-2 py-1">
+                  <Table>
+                    <TableHeader>
+                      <TableRow className="hover:bg-transparent">
+                        <TableHead>Action</TableHead>
+                        <TableHead>Target</TableHead>
+                        <TableHead className="text-right">Time</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {health.recentAuditLogs.map((log) => (
+                        <TableRow key={log.id}>
+                          <TableCell className="font-mono text-xs">{log.action}</TableCell>
+                          <TableCell className="font-mono text-xs text-muted-foreground">
+                            {log.targetType}:{log.targetId.slice(0, 10)}
+                          </TableCell>
+                          <TableCell className="text-right tabular-nums text-xs text-muted-foreground">
+                            {new Date(log.createdAt).toLocaleString()}
+                          </TableCell>
                         </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {health.recentAuditLogs.map((log) => (
-                          <TableRow key={log.id}>
-                            <TableCell className="font-mono text-xs">{log.action}</TableCell>
-                            <TableCell className="font-mono text-xs text-muted-foreground">
-                              {log.targetType}:{log.targetId.slice(0, 10)}
-                            </TableCell>
-                            <TableCell className="text-right tabular-nums text-xs text-muted-foreground">
-                              {new Date(log.createdAt).toLocaleString()}
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  </CardContent>
-                </>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
               )}
-            </Card>
+            </section>
           )}
         </>
       )}

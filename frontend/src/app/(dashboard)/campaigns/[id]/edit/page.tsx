@@ -7,7 +7,6 @@ import { fetchCampaign } from "@/lib/services/campaigns";
 import { CampaignForm } from "@/components/CampaignForm";
 import type { Campaign } from "@/lib/types";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 
 export default function EditCampaignPage() {
   const router = useRouter();
@@ -30,9 +29,7 @@ export default function EditCampaignPage() {
   }, [id]);
 
   useEffect(() => {
-    if (id) {
-      loadCampaign();
-    }
+    if (id) loadCampaign();
   }, [id, loadCampaign]);
 
   if (loading) {
@@ -45,32 +42,34 @@ export default function EditCampaignPage() {
 
   if (error || !campaign) {
     return (
-      <Card className="app-glass border shadow-none py-14 max-w-md mx-auto">
-        <CardContent className="flex flex-col items-center gap-3 text-center">
-          <h2 className="text-base font-bold text-foreground">Campaign unavailable</h2>
-          {error && <p className="text-xs text-muted-foreground">{error}</p>}
-          <Button type="button" variant="outline" size="sm" onClick={() => router.push("/campaigns")}>
-            Back to Campaigns
-          </Button>
-        </CardContent>
-      </Card>
+      <div className="surface-card py-14 px-6 max-w-md mx-auto flex flex-col items-center gap-3 text-center">
+        <h2 className="text-base font-bold text-foreground">Campaign unavailable</h2>
+        {error && <p className="text-xs text-muted-foreground">{error}</p>}
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => router.push("/campaigns")}
+          className="rounded-full px-5"
+        >
+          Back to Campaigns
+        </Button>
+      </div>
     );
   }
 
   return (
     <div className="flex flex-col gap-6 font-sans max-w-4xl mx-auto">
-      <header className="flex flex-col gap-3 border-b border-border/60 pb-5">
-        <Button
+      <header className="flex flex-col gap-2">
+        <button
           type="button"
-          variant="ghost"
-          size="xs"
           onClick={() => router.back()}
-          className="w-fit px-2 text-muted-foreground"
+          className="text-xs text-muted-foreground hover:text-foreground inline-flex items-center gap-1 w-fit transition-colors cursor-pointer"
         >
-          <ArrowLeft className="h-3.5 w-3.5" />
+          <ArrowLeft className="h-3 w-3" />
           <span>Back</span>
-        </Button>
-        <h1 className="text-2xl font-bold tracking-tight text-foreground">
+        </button>
+        <h1 className="text-[28px] font-bold tracking-[-0.03em] text-foreground">
           Edit {campaign.name}
         </h1>
       </header>

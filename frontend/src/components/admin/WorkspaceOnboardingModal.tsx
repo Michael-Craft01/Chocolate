@@ -107,7 +107,7 @@ export function WorkspaceOnboardingModal({
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="app-glass max-w-lg max-h-[90vh] overflow-y-auto p-6">
+      <DialogContent className="sm:max-w-lg rounded-2xl max-h-[90vh] overflow-y-auto p-6">
         <DialogHeader>
           <DialogTitle className="text-base font-semibold">New Client</DialogTitle>
         </DialogHeader>
@@ -320,14 +320,14 @@ export function WorkspaceOnboardingModal({
           <Separator />
 
           <div className="flex items-center justify-end gap-2">
-            <Button type="button" variant="outline" size="sm" onClick={onClose}>
+            <Button type="button" variant="outline" size="sm" onClick={onClose} className="rounded-full">
               Cancel
             </Button>
             <Button
               type="submit"
               size="sm"
               disabled={submitting}
-              className="btn-brand font-semibold"
+              className="rounded-full bg-foreground text-background hover:bg-foreground/90 font-semibold px-4"
             >
               {submitting ? "Creating..." : "Create"}
             </Button>

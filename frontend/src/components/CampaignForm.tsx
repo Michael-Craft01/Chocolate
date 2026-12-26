@@ -307,7 +307,7 @@ export function CampaignForm({ initialData, isEdit, campaignId }: CampaignFormPr
 
   return (
     <div className="max-w-3xl mx-auto">
-      <Card className="app-glass border shadow-none py-6 gap-6">
+      <Card className="surface-card rounded-2xl border-0 py-6 gap-6">
         <CardHeader className="px-6 flex-col sm:flex-row sm:items-center justify-between gap-4 space-y-0">
           <div className="flex flex-col gap-1">
             <CardTitle className="text-xl font-bold tracking-tight">
@@ -320,7 +320,7 @@ export function CampaignForm({ initialData, isEdit, campaignId }: CampaignFormPr
           <Button
             type="button"
             onClick={() => setIsModalOpen(true)}
-            className="btn-brand h-10 px-5 text-xs font-semibold"
+            className="rounded-full bg-foreground text-background hover:bg-foreground/90 h-10 px-5 text-xs font-semibold"
           >
             <Play className="h-3.5 w-3.5 fill-current" />
             <span>{completed > 0 ? "Edit Details" : "Start Setup"}</span>
@@ -344,7 +344,10 @@ export function CampaignForm({ initialData, isEdit, campaignId }: CampaignFormPr
                     onClick={() =>
                       setCampaign((prev) => ({ ...prev, audienceSource: option.value }))
                     }
-                    className={cn("h-10 text-xs font-semibold", selected && "btn-brand")}
+                    className={cn(
+                      "h-10 rounded-full text-xs font-semibold",
+                      selected && "bg-foreground text-background hover:bg-foreground/90"
+                    )}
                   >
                     {option.label}
                   </Button>

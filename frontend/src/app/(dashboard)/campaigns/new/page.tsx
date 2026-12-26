@@ -15,7 +15,6 @@ import {
 } from "@/lib/playbooks";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -317,59 +316,86 @@ function NewCampaignLauncher() {
   }
 
   return (
-    <div className="flex flex-col gap-6 font-sans max-w-4xl mx-auto">
-      <header className="flex flex-col gap-3 border-b border-border/60 pb-5">
-        <Button asChild variant="ghost" size="xs" className="w-fit px-2 text-muted-foreground">
-          <Link href={preselectedWorkspaceId ? `/clients/${preselectedWorkspaceId}` : "/campaigns"}>
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span>Back</span>
-          </Link>
-        </Button>
-        <h1 className="text-2xl font-bold tracking-tight text-foreground">Launch Campaign</h1>
+    <div className="flex flex-col gap-6 font-sans">
+      {/* Header */}
+      <header className="flex flex-col gap-2">
+        <Link
+          href={preselectedWorkspaceId ? `/clients/${preselectedWorkspaceId}` : "/campaigns"}
+          className="text-xs text-muted-foreground hover:text-foreground inline-flex items-center gap-1 w-fit transition-colors"
+        >
+          <ArrowLeft className="h-3 w-3" />
+          <span>{preselectedWorkspaceId ? "Client Hub" : "Campaigns"}</span>
+        </Link>
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <h1 className="text-[28px] font-bold tracking-[-0.03em] text-foreground">
+            Launch Campaign
+          </h1>
+          <div className="hidden sm:flex items-center gap-2 text-xs text-muted-foreground">
+            <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-foreground text-background text-[10px] font-bold">
+              1
+            </span>
+            <span>Client</span>
+            <span className="w-6 h-px bg-border" />
+            <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-foreground text-background text-[10px] font-bold">
+              2
+            </span>
+            <span>Playbook</span>
+            <span className="w-6 h-px bg-border" />
+            <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#EA580C] text-white text-[10px] font-bold">
+              3
+            </span>
+            <span className="text-foreground font-medium">Launch</span>
+          </div>
+        </div>
       </header>
 
       {workspaces.length === 0 ? (
-        <Card className="app-glass border shadow-none py-14">
-          <CardContent className="flex flex-col items-center gap-3 text-center">
-            <p className="text-sm font-semibold text-foreground">No active clients</p>
-            <Button asChild size="sm" className="btn-brand font-semibold">
-              <Link href="/clients">Go to Clients</Link>
-            </Button>
-          </CardContent>
-        </Card>
+        <div className="surface-card py-16 flex flex-col items-center gap-3 text-center">
+          <p className="text-sm font-semibold text-foreground">No active clients</p>
+          <Button asChild size="sm" className="rounded-full bg-foreground text-background px-5">
+            <Link href="/clients">Go to Clients</Link>
+          </Button>
+        </div>
       ) : (
-        <>
-          {/* Step 1 */}
-          <Card className="app-glass border shadow-none py-5 gap-4">
-            <CardHeader className="px-5 flex-row items-center justify-between gap-3 space-y-0">
-              <CardTitle className="text-sm font-semibold">1. Client</CardTitle>
-              {isAdmin && workspaces.length > 1 && (
-                <Tabs
-                  value={bulkMode ? "bulk" : "single"}
-                  onValueChange={(v) => setBulkMode(v === "bulk")}
-                >
-                  <TabsList className="h-8">
-                    <TabsTrigger value="single" className="text-xs px-3">
-                      Single
-                    </TabsTrigger>
-                    <TabsTrigger value="bulk" className="text-xs px-3">
-                      Bulk
-                    </TabsTrigger>
-                  </TabsList>
-                </Tabs>
-              )}
-            </CardHeader>
-            <Separator />
-            <CardContent className="px-5 flex flex-col gap-3">
+        /* 2-Column Purchase Order Stepper Layout (Img 8 inspired) */
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Left Form Steps */}
+          <div className="lg:col-span-8 flex flex-col gap-5">
+            {/* Step 1: Select Client */}
+            <section className="surface-card p-6 flex flex-col gap-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-foreground text-background text-[11px] font-bold">
+                    1
+                  </span>
+                  <h2 className="text-[15px] font-semibold text-foreground">Select Client</h2>
+                </div>
+                {isAdmin && workspaces.length > 1 && (
+                  <Tabs
+                    value={bulkMode ? "bulk" : "single"}
+                    onValueChange={(v) => setBulkMode(v === "bulk")}
+                  >
+                    <TabsList className="h-8 rounded-full p-0.5">
+                      <TabsTrigger value="single" className="rounded-full px-3 text-xs data-[state=active]:bg-foreground data-[state=active]:text-background">
+                        Single
+                      </TabsTrigger>
+                      <TabsTrigger value="bulk" className="rounded-full px-3 text-xs data-[state=active]:bg-foreground data-[state=active]:text-background">
+                        Bulk
+                      </TabsTrigger>
+                    </TabsList>
+                  </Tabs>
+                )}
+              </div>
+
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="relative flex-1 min-w-[200px] max-w-sm">
-                  <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+                  <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
                   <Input
                     type="search"
                     value={workspaceSearch}
                     onChange={(e) => setWorkspaceSearch(e.target.value)}
                     placeholder="Search clients..."
-                    className="h-9 pl-8 text-xs"
+                    className="h-9 rounded-full pl-9 text-xs bg-background/60 shadow-none"
                   />
                 </div>
                 {bulkMode && (
@@ -380,7 +406,7 @@ function NewCampaignLauncher() {
                       size="xs"
                       onClick={() => setBulkSelectedIds(filteredWorkspaces.map((w) => w.id))}
                     >
-                      Select all ({filteredWorkspaces.length})
+                      Select all
                     </Button>
                     <Button
                       type="button"
@@ -390,145 +416,134 @@ function NewCampaignLauncher() {
                     >
                       Clear
                     </Button>
-                    <Badge variant="secondary" className="tabular-nums">
+                    <Badge variant="secondary" className="rounded-full tabular-nums">
                       {bulkSelectedIds.length}
                     </Badge>
                   </div>
                 )}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-60 overflow-y-auto pr-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-64 overflow-y-auto pr-1 custom-scrollbar">
                 {filteredWorkspaces.map((ws) => {
                   const selected = bulkMode
                     ? bulkSelectedIds.includes(ws.id)
                     : selectedWorkspaceId === ws.id;
                   return (
-                    <Button
+                    <button
                       key={ws.id}
                       type="button"
-                      variant="outline"
                       onClick={() => (bulkMode ? toggleBulkId(ws.id) : setSelectedWorkspaceId(ws.id))}
-                      className={`h-auto py-2.5 px-3 justify-between text-left ${
-                        selected ? "border-primary bg-primary/5" : ""
+                      className={`rounded-xl p-3 text-left transition-all cursor-pointer border-2 ${
+                        selected
+                          ? "border-foreground bg-card shadow-sm"
+                          : "border-border/60 bg-background/40 hover:border-foreground/30"
                       }`}
                     >
-                      <div className="min-w-0">
-                        <span className="text-xs font-semibold block truncate">{ws.name}</span>
-                        <span className="text-[11px] text-muted-foreground tabular-nums">
-                          {ws.countryCode} · {ws.optedInSubscriberCount} VIPs
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-foreground truncate">
+                          {ws.name}
                         </span>
+                        {selected && (
+                          <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-foreground text-background">
+                            <Check className="h-2.5 w-2.5" strokeWidth={3} />
+                          </span>
+                        )}
                       </div>
-                      {selected && <Check className="h-3.5 w-3.5 text-primary shrink-0" />}
-                    </Button>
+                      <span className="text-[11px] text-muted-foreground tabular-nums block mt-1">
+                        {ws.countryCode} · {ws.optedInSubscriberCount} VIPs
+                      </span>
+                    </button>
                   );
                 })}
               </div>
-            </CardContent>
-          </Card>
+            </section>
 
-          {/* Step 2 */}
-          <Card className="app-glass border shadow-none py-5 gap-4">
-            <CardHeader className="px-5 flex-col sm:flex-row sm:items-center justify-between gap-3 space-y-0">
-              <CardTitle className="text-sm font-semibold">2. Playbook</CardTitle>
-              <Tabs
-                value={effectiveAudience}
-                onValueChange={(v) => setAudienceOverride(v as PlaybookAudience)}
-              >
-                <TabsList className="h-8">
-                  <TabsTrigger value="DISCOVERY_ONLY" className="text-xs px-3">
-                    B2B
-                  </TabsTrigger>
-                  <TabsTrigger value="VIP_ONLY" className="text-xs px-3">
-                    VIP
-                  </TabsTrigger>
-                  <TabsTrigger value="BOTH" className="text-xs px-3">
-                    Both
-                  </TabsTrigger>
-                </TabsList>
-              </Tabs>
-            </CardHeader>
-            <Separator />
-            <CardContent className="px-5 grid grid-cols-1 md:grid-cols-2 gap-3">
-              {CAMPAIGN_PLAYBOOKS.map((pb) => {
-                const selected = pb.id === playbookId;
-                return (
-                  <button
-                    key={pb.id}
-                    type="button"
-                    onClick={() => {
-                      setPlaybookId(pb.id);
-                      setAudienceOverride(null);
-                    }}
-                    className={`rounded-lg border p-4 text-left transition-colors cursor-pointer space-y-1.5 ${
-                      selected
-                        ? "border-primary bg-primary/5"
-                        : "border-border/70 bg-background/50 hover:bg-muted/50"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-semibold text-foreground">{pb.title}</span>
-                      <Badge variant="secondary" className="text-[10px] shrink-0">
-                        {audienceBadgeLabel(pb.defaultAudience)}
-                      </Badge>
-                    </div>
-                    <p className="text-xs text-muted-foreground leading-relaxed line-clamp-2">
-                      {pb.shortDescription}
-                    </p>
-                  </button>
-                );
-              })}
-            </CardContent>
-          </Card>
-
-          {/* Step 3 */}
-          <Card className="app-glass border shadow-none py-5 gap-4">
-            <CardHeader className="px-5 flex-row items-center justify-between gap-3 space-y-0">
-              <CardTitle className="text-sm font-semibold">3. Review</CardTitle>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setCustomizeOpen((prev) => !prev)}
-              >
-                <span>Customize</span>
-                {customizeOpen ? (
-                  <ChevronUp className="h-3.5 w-3.5" />
-                ) : (
-                  <ChevronDown className="h-3.5 w-3.5" />
-                )}
-              </Button>
-            </CardHeader>
-            <Separator />
-            <CardContent className="px-5 flex flex-col gap-4">
-              {previewPayload && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-lg border border-border/60 bg-background/50 p-4 text-xs">
-                  <div>
-                    <span className="text-muted-foreground block">Name</span>
-                    <span className="font-semibold text-foreground">{previewPayload.name}</span>
-                  </div>
-                  <div>
-                    <span className="text-muted-foreground block">Audience</span>
-                    <span className="font-semibold text-foreground">
-                      {audienceBadgeLabel(previewPayload.audienceSource)}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-muted-foreground block">Locations</span>
-                    <span className="font-medium text-foreground">
-                      {previewPayload.locations.join(", ")}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-muted-foreground block">Sectors</span>
-                    <span className="font-medium text-foreground">
-                      {previewPayload.industries.join(", ")}
-                    </span>
-                  </div>
+            {/* Step 2: Playbook & Audience */}
+            <section className="surface-card p-6 flex flex-col gap-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-foreground text-background text-[11px] font-bold">
+                    2
+                  </span>
+                  <h2 className="text-[15px] font-semibold text-foreground">Choose Playbook</h2>
                 </div>
-              )}
+                <Tabs
+                  value={effectiveAudience}
+                  onValueChange={(v) => setAudienceOverride(v as PlaybookAudience)}
+                >
+                  <TabsList className="h-8 rounded-full p-0.5">
+                    <TabsTrigger value="DISCOVERY_ONLY" className="rounded-full px-3 text-xs data-[state=active]:bg-foreground data-[state=active]:text-background">
+                      B2B
+                    </TabsTrigger>
+                    <TabsTrigger value="VIP_ONLY" className="rounded-full px-3 text-xs data-[state=active]:bg-foreground data-[state=active]:text-background">
+                      VIP
+                    </TabsTrigger>
+                    <TabsTrigger value="BOTH" className="rounded-full px-3 text-xs data-[state=active]:bg-foreground data-[state=active]:text-background">
+                      Both
+                    </TabsTrigger>
+                  </TabsList>
+                </Tabs>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {CAMPAIGN_PLAYBOOKS.map((pb) => {
+                  const selected = pb.id === playbookId;
+                  return (
+                    <button
+                      key={pb.id}
+                      type="button"
+                      onClick={() => {
+                        setPlaybookId(pb.id);
+                        setAudienceOverride(null);
+                      }}
+                      className={`rounded-xl p-4 text-left transition-all cursor-pointer border-2 space-y-1.5 ${
+                        selected
+                          ? "border-foreground bg-card shadow-sm"
+                          : "border-border/60 bg-background/40 hover:border-foreground/30"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-semibold text-foreground">{pb.title}</span>
+                        <Badge variant="secondary" className="rounded-full text-[10px] shrink-0">
+                          {audienceBadgeLabel(pb.defaultAudience)}
+                        </Badge>
+                      </div>
+                      <p className="text-xs text-muted-foreground leading-relaxed line-clamp-2">
+                        {pb.shortDescription}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* Step 3: Optional Overrides */}
+            <section className="surface-card p-6 flex flex-col gap-4">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-muted text-foreground text-[11px] font-bold">
+                    3
+                  </span>
+                  <h2 className="text-[15px] font-semibold text-foreground">Optional Overrides</h2>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setCustomizeOpen((prev) => !prev)}
+                  className="rounded-full px-3.5 shadow-none text-xs"
+                >
+                  <span>{customizeOpen ? "Hide" : "Customize"}</span>
+                  {customizeOpen ? (
+                    <ChevronUp className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  )}
+                </Button>
+              </div>
 
               {customizeOpen && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                   {!bulkMode && (
                     <div className="flex flex-col gap-1.5 sm:col-span-2">
                       <Label className="text-xs text-muted-foreground">Campaign Name</Label>
@@ -536,6 +551,7 @@ function NewCampaignLauncher() {
                         value={customName}
                         onChange={(e) => setCustomName(e.target.value)}
                         placeholder={previewPayload?.name || "Auto-generated"}
+                        className="rounded-xl bg-background/60 shadow-none"
                       />
                     </div>
                   )}
@@ -545,6 +561,7 @@ function NewCampaignLauncher() {
                       value={customLocations}
                       onChange={(e) => setCustomLocations(e.target.value)}
                       placeholder={previewPayload?.locations.join(", ") || "Harare"}
+                      className="rounded-xl bg-background/60 shadow-none"
                     />
                   </div>
                   <div className="flex flex-col gap-1.5">
@@ -553,6 +570,7 @@ function NewCampaignLauncher() {
                       value={customIndustries}
                       onChange={(e) => setCustomIndustries(e.target.value)}
                       placeholder={activePlaybook.defaultIndustries.join(", ")}
+                      className="rounded-xl bg-background/60 shadow-none"
                     />
                   </div>
                   <div className="flex flex-col gap-1.5 sm:col-span-2">
@@ -561,6 +579,7 @@ function NewCampaignLauncher() {
                       value={customProductName}
                       onChange={(e) => setCustomProductName(e.target.value)}
                       placeholder={activePlaybook.defaultProductName}
+                      className="rounded-xl bg-background/60 shadow-none"
                     />
                   </div>
                   <div className="flex flex-col gap-1.5 sm:col-span-2">
@@ -570,6 +589,7 @@ function NewCampaignLauncher() {
                       value={customProductDescription}
                       onChange={(e) => setCustomProductDescription(e.target.value)}
                       placeholder="Optional override"
+                      className="rounded-xl bg-background/60 shadow-none"
                     />
                   </div>
                   <div className="flex flex-col gap-1.5 sm:col-span-2">
@@ -579,6 +599,7 @@ function NewCampaignLauncher() {
                       value={customPainPoints}
                       onChange={(e) => setCustomPainPoints(e.target.value)}
                       placeholder={activePlaybook.defaultTargetPainPoints}
+                      className="rounded-xl bg-background/60 shadow-none"
                     />
                   </div>
                   <div className="flex flex-col gap-1.5">
@@ -587,6 +608,7 @@ function NewCampaignLauncher() {
                       value={customSenderName}
                       onChange={(e) => setCustomSenderName(e.target.value)}
                       placeholder={previewPayload?.senderName || "Team"}
+                      className="rounded-xl bg-background/60 shadow-none"
                     />
                   </div>
                   <div className="flex flex-col gap-1.5">
@@ -595,6 +617,7 @@ function NewCampaignLauncher() {
                       value={customSenderRole}
                       onChange={(e) => setCustomSenderRole(e.target.value)}
                       placeholder="Hospitality & Bookings"
+                      className="rounded-xl bg-background/60 shadow-none"
                     />
                   </div>
                   <div className="flex flex-col gap-1.5">
@@ -603,7 +626,7 @@ function NewCampaignLauncher() {
                       value={customTone || "default"}
                       onValueChange={(v) => setCustomTone(v === "default" ? "" : (v as PlaybookTone))}
                     >
-                      <SelectTrigger className="w-full h-9">
+                      <SelectTrigger className="w-full h-9 rounded-xl bg-background/60 shadow-none">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -623,7 +646,7 @@ function NewCampaignLauncher() {
                         setCustomSize(v === "default" ? "" : (v as PlaybookBusinessSize))
                       }
                     >
-                      <SelectTrigger className="w-full h-9">
+                      <SelectTrigger className="w-full h-9 rounded-xl bg-background/60 shadow-none">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -645,40 +668,109 @@ function NewCampaignLauncher() {
                         value={customCtaLink}
                         onChange={(e) => setCustomCtaLink(e.target.value)}
                         placeholder={previewPayload?.ctaLink || "https://..."}
+                        className="rounded-xl bg-background/60 shadow-none"
                       />
                     </div>
                   )}
                 </div>
               )}
-            </CardContent>
+            </section>
+          </div>
+
+          {/* Right Sticky Live Summary Sidebar (Purchase Order Img 8 style) */}
+          <aside className="lg:col-span-4 lg:sticky lg:top-20 surface-card p-6 flex flex-col gap-5">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-[15px] font-semibold text-foreground">Summary</h2>
+              <Badge variant="outline" className="rounded-full text-[10px]">
+                {audienceBadgeLabel(effectiveAudience)}
+              </Badge>
+            </div>
+
             <Separator />
-            <CardFooter className="px-5 flex items-center justify-end gap-2">
-              <Button asChild variant="outline" size="sm">
+
+            {bulkMode ? (
+              <div className="flex flex-col gap-3 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">Playbook</span>
+                  <span className="font-semibold text-foreground">{activePlaybook.title}</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">Selected Clients</span>
+                  <span className="font-bold tabular-nums text-foreground">
+                    {bulkSelectedIds.length}
+                  </span>
+                </div>
+              </div>
+            ) : previewPayload ? (
+              <div className="flex flex-col gap-3.5 text-xs">
+                <div className="space-y-0.5">
+                  <span className="text-[11px] text-muted-foreground block">Campaign Name</span>
+                  <p className="font-semibold text-foreground text-sm">{previewPayload.name}</p>
+                </div>
+                <div className="space-y-0.5">
+                  <span className="text-[11px] text-muted-foreground block">Locations</span>
+                  <p className="font-medium text-foreground">{previewPayload.locations.join(", ")}</p>
+                </div>
+                <div className="space-y-0.5">
+                  <span className="text-[11px] text-muted-foreground block">Sectors</span>
+                  <p className="font-medium text-foreground">{previewPayload.industries.join(", ")}</p>
+                </div>
+                <div className="surface-subtle p-3 space-y-1">
+                  <span className="text-[10.5px] font-medium text-muted-foreground block">
+                    Auto-Hydrated Offer
+                  </span>
+                  <p className="text-xs text-foreground leading-relaxed line-clamp-4">
+                    {previewPayload.productDescription}
+                  </p>
+                </div>
+                {previewPayload.ctaLink && (
+                  <div className="space-y-0.5">
+                    <span className="text-[11px] text-muted-foreground block">Microsite CTA</span>
+                    <p className="font-mono text-[11px] text-foreground break-all">
+                      {previewPayload.ctaLink}
+                    </p>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="surface-subtle py-8 text-center text-xs text-muted-foreground">
+                Select a client to preview
+              </div>
+            )}
+
+            <Separator />
+
+            <div className="flex flex-col gap-2">
+              <Button
+                type="button"
+                onClick={handleLaunch}
+                disabled={
+                  launching || (bulkMode ? bulkSelectedIds.length === 0 : !selectedWorkspaceId)
+                }
+                className="btn-brand h-11 w-full rounded-full text-sm font-semibold"
+              >
+                {launching && <Loader2 className="h-4 w-4 animate-spin" />}
+                <span>
+                  {bulkMode
+                    ? `Launch for ${bulkSelectedIds.length} Client${bulkSelectedIds.length === 1 ? "" : "s"}`
+                    : "Launch Campaign"}
+                </span>
+              </Button>
+              <Button
+                asChild
+                variant="ghost"
+                size="sm"
+                className="h-9 w-full rounded-full text-xs text-muted-foreground"
+              >
                 <Link
                   href={preselectedWorkspaceId ? `/clients/${preselectedWorkspaceId}` : "/campaigns"}
                 >
                   Cancel
                 </Link>
               </Button>
-              <Button
-                type="button"
-                size="sm"
-                onClick={handleLaunch}
-                disabled={
-                  launching || (bulkMode ? bulkSelectedIds.length === 0 : !selectedWorkspaceId)
-                }
-                className="btn-brand font-semibold"
-              >
-                {launching && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                <span>
-                  {bulkMode
-                    ? `Launch (${bulkSelectedIds.length})`
-                    : "Launch Campaign"}
-                </span>
-              </Button>
-            </CardFooter>
-          </Card>
-        </>
+            </div>
+          </aside>
+        </div>
       )}
     </div>
   );

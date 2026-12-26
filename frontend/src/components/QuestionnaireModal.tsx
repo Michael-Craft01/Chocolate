@@ -127,7 +127,7 @@ export function QuestionnaireModal({
 
   return (
     <Dialog open={isOpen} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="app-glass max-w-2xl p-0 gap-0 overflow-hidden max-h-[90vh] flex flex-col">
+      <DialogContent className="sm:max-w-2xl rounded-2xl p-0 gap-0 overflow-hidden max-h-[90vh] flex flex-col">
         <DialogHeader className="p-6 pb-4">
           <DialogTitle className="text-lg font-bold tracking-tight">{title}</DialogTitle>
         </DialogHeader>
@@ -279,6 +279,7 @@ export function QuestionnaireModal({
             size="sm"
             onClick={handlePrev}
             disabled={currentStep === 0}
+            className="rounded-full"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             <span>Back</span>
@@ -288,7 +289,7 @@ export function QuestionnaireModal({
             size="sm"
             onClick={handleNext}
             disabled={loading}
-            className="btn-brand font-semibold"
+            className="rounded-full bg-foreground text-background hover:bg-foreground/90 font-semibold px-4"
           >
             {loading ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />

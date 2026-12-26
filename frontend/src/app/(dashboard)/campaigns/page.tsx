@@ -14,6 +14,8 @@ import {
   Search,
   ArrowRight,
   Info,
+  MapPin,
+  Briefcase,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { authJson, sameOriginJson } from "@/lib/api";
@@ -27,7 +29,6 @@ import type { Campaign } from "@/lib/types";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
@@ -170,6 +171,9 @@ export default function CampaignsPage() {
     ).values()
   ).sort((a, b) => a.name.localeCompare(b.name));
 
+  const activeCount = campaigns.filter((c) => c.status === "ACTIVE").length;
+  const pausedCount = campaigns.filter((c) => c.status === "PAUSED").length;
+
   const filteredCampaigns = campaigns.filter((campaign) => {
     const query = searchQuery.toLowerCase().trim();
     const searchMatch =
@@ -177,8 +181,7 @@ export default function CampaignsPage() {
       campaign.name.toLowerCase().includes(query) ||
       (campaign.workspace?.name?.toLowerCase().includes(query) ?? false);
     const statusMatch = statusFilter === "ALL" || campaign.status === statusFilter;
-    const workspaceMatch =
-      workspaceFilter === "ALL" || campaign.workspaceId === workspaceFilter;
+    const workspaceMatch = workspaceFilter === "ALL" || campaign.workspaceId === workspaceFilter;
     const audienceMatch =
       audienceFilter === "ALL" || (campaign.audienceSource || "DISCOVERY_ONLY") === audienceFilter;
     return searchMatch && statusMatch && workspaceMatch && audienceMatch;
@@ -186,8 +189,13 @@ export default function CampaignsPage() {
 
   return (
     <div className="flex flex-col gap-6 font-sans">
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-border/60 pb-5">
-        <h1 className="text-2xl font-bold tracking-tight text-foreground">Campaigns</h1>
+      <header className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <h1 className="text-[28px] font-bold tracking-[-0.03em] text-foreground">Campaigns</h1>
+          <Badge variant="secondary" className="rounded-full px-2.5 tabular-nums">
+            {campaigns.length}
+          </Badge>
+        </div>
 
         <div className="flex items-center gap-2">
           <Button
@@ -196,11 +204,16 @@ export default function CampaignsPage() {
             size="sm"
             onClick={() => fetchCampaigns(false)}
             disabled={loading}
+            className="h-9 rounded-full px-3.5 bg-card shadow-none text-xs"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
             <span>Refresh</span>
           </Button>
-          <Button asChild size="sm" className="btn-brand font-semibold">
+          <Button
+            asChild
+            size="sm"
+            className="h-9 rounded-full px-4 bg-foreground text-background hover:bg-foreground/90 text-xs font-semibold shadow-sm"
+          >
             <Link href="/campaigns/new">
               <Plus className="h-3.5 w-3.5" />
               <span>New Campaign</span>
@@ -209,22 +222,42 @@ export default function CampaignsPage() {
         </div>
       </header>
 
-      {/* Filter Toolbar */}
+      {/* Filter Toolbar (Offers Img 3 pattern) */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2 flex-1">
-          <div className="relative w-full sm:w-64">
-            <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+        <Tabs
+          value={statusFilter}
+          onValueChange={(v) => setStatusFilter(v as "ALL" | Campaign["status"])}
+        >
+          <TabsList className="h-10 rounded-full bg-card border border-border/70 p-1">
+            <TabsTrigger value="ALL" className="rounded-full px-3.5 text-xs gap-1.5 data-[state=active]:bg-foreground data-[state=active]:text-background">
+              <span>All</span>
+              <span className="text-[10px] opacity-75 tabular-nums">{campaigns.length}</span>
+            </TabsTrigger>
+            <TabsTrigger value="ACTIVE" className="rounded-full px-3.5 text-xs gap-1.5 data-[state=active]:bg-foreground data-[state=active]:text-background">
+              <span>Active</span>
+              <span className="text-[10px] opacity-75 tabular-nums">{activeCount}</span>
+            </TabsTrigger>
+            <TabsTrigger value="PAUSED" className="rounded-full px-3.5 text-xs gap-1.5 data-[state=active]:bg-foreground data-[state=active]:text-background">
+              <span>Paused</span>
+              <span className="text-[10px] opacity-75 tabular-nums">{pausedCount}</span>
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative w-full sm:w-56">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
             <Input
               type="search"
               placeholder="Search campaigns..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="h-9 pl-9 text-xs app-glass"
+              className="h-9 rounded-full pl-9 bg-card shadow-none text-xs"
             />
           </div>
 
           <Select value={workspaceFilter} onValueChange={setWorkspaceFilter}>
-            <SelectTrigger className="h-9 w-[160px] text-xs app-glass" aria-label="Filter by client">
+            <SelectTrigger className="h-9 w-[155px] rounded-full text-xs bg-card shadow-none" aria-label="Filter by client">
               <SelectValue placeholder="All Clients" />
             </SelectTrigger>
             <SelectContent>
@@ -243,7 +276,7 @@ export default function CampaignsPage() {
               setAudienceFilter(v as "ALL" | "DISCOVERY_ONLY" | "VIP_ONLY" | "BOTH")
             }
           >
-            <SelectTrigger className="h-9 w-[150px] text-xs app-glass" aria-label="Filter by audience">
+            <SelectTrigger className="h-9 w-[140px] rounded-full text-xs bg-card shadow-none" aria-label="Filter by audience">
               <SelectValue placeholder="All Audiences" />
             </SelectTrigger>
             <SelectContent>
@@ -254,98 +287,119 @@ export default function CampaignsPage() {
             </SelectContent>
           </Select>
         </div>
-
-        <Tabs
-          value={statusFilter}
-          onValueChange={(v) => setStatusFilter(v as "ALL" | Campaign["status"])}
-        >
-          <TabsList className="h-9">
-            <TabsTrigger value="ALL" className="text-xs px-3">
-              All
-            </TabsTrigger>
-            <TabsTrigger value="ACTIVE" className="text-xs px-3">
-              Active
-            </TabsTrigger>
-            <TabsTrigger value="PAUSED" className="text-xs px-3">
-              Paused
-            </TabsTrigger>
-          </TabsList>
-        </Tabs>
       </div>
 
-      {/* Campaigns List */}
-      <div className="flex flex-col gap-4">
-        {loading ? (
-          <div className="flex flex-col gap-3">
-            {[1, 2, 3].map((i) => (
-              <Skeleton key={i} className="h-28 w-full rounded-xl" />
-            ))}
-          </div>
-        ) : filteredCampaigns.length === 0 ? (
-          <Card className="app-glass border shadow-none py-14">
-            <CardContent className="flex flex-col items-center justify-center gap-3 text-center">
-              <p className="text-sm font-medium text-foreground">No campaigns found</p>
-              <Button asChild size="sm" className="btn-brand font-semibold">
-                <Link href="/campaigns/new">
-                  <Plus className="h-3.5 w-3.5" />
-                  <span>New Campaign</span>
-                </Link>
-              </Button>
-            </CardContent>
-          </Card>
-        ) : (
-          filteredCampaigns.map((c) => (
-            <Card
+      {/* Campaigns Grid (Offers Img 3 inspired cards) */}
+      {loading ? (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {[1, 2, 3, 4].map((i) => (
+            <Skeleton key={i} className="h-52 rounded-2xl" />
+          ))}
+        </div>
+      ) : filteredCampaigns.length === 0 ? (
+        <div className="surface-card py-16 flex flex-col items-center justify-center gap-3 text-center">
+          <p className="text-sm font-semibold text-foreground">No campaigns found</p>
+          <Button
+            asChild
+            size="sm"
+            className="h-9 rounded-full px-4 bg-foreground text-background hover:bg-foreground/90 text-xs font-semibold"
+          >
+            <Link href="/campaigns/new">
+              <Plus className="h-3.5 w-3.5" />
+              <span>New Campaign</span>
+            </Link>
+          </Button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {filteredCampaigns.map((c) => (
+            <div
               key={c.id}
-              className="app-glass border shadow-none py-5 gap-4 hover:border-foreground/25 transition-colors"
+              className="surface-card p-5 flex flex-col justify-between gap-4 hover:border-foreground/20 transition-colors"
             >
-              <CardHeader className="px-5 flex-col sm:flex-row sm:items-center justify-between gap-3 space-y-0">
-                <div className="space-y-1 min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <CardTitle className="text-base font-semibold text-foreground truncate">
-                      {c.name}
-                    </CardTitle>
-                    <Badge
-                      variant={c.status === "ACTIVE" ? "default" : "secondary"}
-                      className="text-[10px]"
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0 space-y-1">
+                  <h2 className="text-[16px] font-semibold tracking-tight text-foreground truncate">
+                    {c.name}
+                  </h2>
+                  {c.workspace?.id && c.workspace?.name && (
+                    <Link
+                      href={`/clients/${c.workspace.id}`}
+                      className="text-xs font-medium text-muted-foreground hover:text-foreground transition-colors block truncate"
                     >
-                      {c.status}
-                    </Badge>
-                    <Badge variant="outline" className="text-[10px] text-muted-foreground">
-                      {c.audienceSource === "VIP_ONLY"
-                        ? "VIP Club"
-                        : c.audienceSource === "BOTH"
-                        ? "New + VIP"
-                        : "New Leads"}
-                    </Badge>
-                  </div>
-                  <p className="text-xs text-muted-foreground truncate">
-                    {c.workspace?.id && c.workspace?.name ? (
-                      <>
-                        <Link
-                          href={`/clients/${c.workspace.id}`}
-                          className="font-medium text-foreground hover:underline"
-                        >
-                          {c.workspace.name}
-                        </Link>
-                        {" · "}
-                      </>
-                    ) : null}
-                    {c.industries.join(", ") || "General"} ·{" "}
-                    {c.locations.join(", ") || "All Locations"}
-                  </p>
+                      {c.workspace.name}
+                    </Link>
+                  )}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <Badge variant="outline" className="rounded-full text-[10px] text-muted-foreground">
+                    {c.audienceSource === "VIP_ONLY"
+                      ? "VIP"
+                      : c.audienceSource === "BOTH"
+                      ? "B2B + VIP"
+                      : "B2B"}
+                  </Badge>
+                  <Badge
+                    variant="outline"
+                    className={
+                      c.status === "ACTIVE"
+                        ? "rounded-full border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[10px]"
+                        : "rounded-full text-muted-foreground text-[10px]"
+                    }
+                  >
+                    {c.status}
+                  </Badge>
+                </div>
+              </div>
+
+              {/* Nested Soft-Stone Targeting Chips */}
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="surface-subtle p-3 flex flex-col gap-1">
+                  <span className="flex items-center gap-1.5 text-[10.5px] text-muted-foreground">
+                    <MapPin className="h-3 w-3" />
+                    <span>Locations</span>
+                  </span>
+                  <p className="text-xs font-medium text-foreground truncate">
+                    {c.locations.join(", ") || "All"}
+                  </p>
+                </div>
+                <div className="surface-subtle p-3 flex flex-col gap-1">
+                  <span className="flex items-center gap-1.5 text-[10.5px] text-muted-foreground">
+                    <Briefcase className="h-3 w-3" />
+                    <span>Sectors</span>
+                  </span>
+                  <p className="text-xs font-medium text-foreground truncate">
+                    {c.industries.join(", ") || "General"}
+                  </p>
+                </div>
+              </div>
+
+              {/* Actions */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <div className="flex items-center gap-2">
+                  <Link
+                    href={`/leads?campaignId=${c.id}`}
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
+                  >
+                    <span className="font-bold text-foreground tabular-nums">
+                      {c._count?.leads || 0}
+                    </span>
+                    <span>leads</span>
+                    <ArrowRight className="h-3 w-3" />
+                  </Link>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
                   {c.workspaceId &&
                     (c.audienceSource === "VIP_ONLY" || c.audienceSource === "BOTH") && (
                       <Button
                         type="button"
                         variant="outline"
-                        size="sm"
+                        size="xs"
                         onClick={() => handleDispatchVip(c.id)}
                         disabled={dispatchingVip === c.id}
-                        className="text-xs"
+                        className="h-8 rounded-full px-3 bg-background/60 shadow-none text-[11px]"
                       >
                         {dispatchingVip === c.id ? "Queuing..." : "Queue VIP"}
                       </Button>
@@ -353,15 +407,15 @@ export default function CampaignsPage() {
 
                   <Button
                     type="button"
-                    size="sm"
+                    size="xs"
                     onClick={() => handleRunCycle(c.id)}
                     disabled={triggering === c.id || c.status !== "ACTIVE"}
-                    className="btn-brand text-xs font-semibold"
+                    className="btn-brand h-8 rounded-full px-3.5 text-[11px] font-semibold"
                   >
                     {triggering === c.id ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      <Loader2 className="h-3 w-3 animate-spin" />
                     ) : (
-                      <Zap className="h-3.5 w-3.5" />
+                      <Zap className="h-3 w-3" />
                     )}
                     <span>Run</span>
                   </Button>
@@ -373,6 +427,7 @@ export default function CampaignsPage() {
                     onClick={() => toggleStatus(c.id, c.status)}
                     disabled={busyCampaignId === c.id}
                     aria-label={c.status === "ACTIVE" ? "Pause campaign" : "Resume campaign"}
+                    className="h-8 w-8 rounded-full bg-background/60 shadow-none"
                   >
                     {c.status === "ACTIVE" ? (
                       <Pause className="h-3.5 w-3.5" />
@@ -387,6 +442,7 @@ export default function CampaignsPage() {
                     size="icon-sm"
                     onClick={() => router.push(`/campaigns/${c.id}/edit`)}
                     aria-label="Edit campaign"
+                    className="h-8 w-8 rounded-full bg-background/60 shadow-none"
                   >
                     <Settings className="h-3.5 w-3.5" />
                   </Button>
@@ -399,26 +455,28 @@ export default function CampaignsPage() {
                         size="icon-sm"
                         onClick={() => fetchBrief(c.id)}
                         aria-label="View strategy brief"
+                        className="h-8 w-8 rounded-full bg-background/60 shadow-none"
                       >
                         <Info className="h-3.5 w-3.5" />
                       </Button>
                     </SheetTrigger>
-                    <SheetContent className="app-glass w-full sm:max-w-md border-l p-6">
-                      <SheetHeader className="p-0 pb-4 border-b border-border">
-                        <SheetTitle className="text-base font-semibold">{c.name}</SheetTitle>
+                    <SheetContent className="bg-card w-full sm:max-w-md border-l p-6">
+                      <SheetHeader className="p-0 pb-4">
+                        <SheetTitle className="text-base font-bold">{c.name}</SheetTitle>
                         <SheetDescription className="text-xs">
-                          Discovery parameters and brief.
+                          Discovery parameters and AI brief.
                         </SheetDescription>
                       </SheetHeader>
-                      <ScrollArea className="py-4">
+                      <Separator className="mb-4" />
+                      <ScrollArea className="h-[calc(100vh-140px)] pr-2">
                         <div className="space-y-4 text-xs">
-                          <div>
+                          <div className="surface-subtle p-3.5">
                             <span className="font-semibold text-foreground">Sectors</span>
                             <p className="text-muted-foreground mt-1">
                               {c.industries.join(", ") || "General"}
                             </p>
                           </div>
-                          <div>
+                          <div className="surface-subtle p-3.5">
                             <span className="font-semibold text-foreground">Locations</span>
                             <p className="text-muted-foreground mt-1">
                               {c.locations.join(", ") || "Worldwide"}
@@ -428,7 +486,7 @@ export default function CampaignsPage() {
                             <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
                           )}
                           {briefs[c.id] && (
-                            <div>
+                            <div className="surface-subtle p-3.5">
                               <span className="font-semibold text-foreground">Strategy Brief</span>
                               <p className="text-muted-foreground mt-1 leading-relaxed">
                                 {briefs[c.id]}
@@ -447,30 +505,16 @@ export default function CampaignsPage() {
                     onClick={() => handleDelete(c.id, c.name)}
                     disabled={busyCampaignId === c.id}
                     aria-label="Delete campaign"
-                    className="hover:text-destructive"
+                    className="h-8 w-8 rounded-full bg-background/60 shadow-none hover:text-destructive"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </Button>
                 </div>
-              </CardHeader>
-
-              <Separator />
-
-              <CardFooter className="px-5 flex items-center justify-between text-xs text-muted-foreground">
-                <span className="tabular-nums">
-                  Leads: <strong className="text-foreground font-semibold">{c._count?.leads || 0}</strong>
-                </span>
-                <Button asChild variant="ghost" size="xs" className="text-muted-foreground">
-                  <Link href={`/leads?campaignId=${c.id}`}>
-                    <span>View leads</span>
-                    <ArrowRight className="h-3 w-3" />
-                  </Link>
-                </Button>
-              </CardFooter>
-            </Card>
-          ))
-        )}
-      </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

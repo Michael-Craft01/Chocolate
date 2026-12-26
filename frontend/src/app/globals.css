@@ -33,50 +33,50 @@
 }
 
 :root {
-  --background: #ffffff;
-  --foreground: #09090b;
-  --card: #ffffff;
-  --card-foreground: #09090b;
-  --popover: #ffffff;
-  --popover-foreground: #09090b;
-  --primary: #ea580c;
-  --primary-foreground: #ffffff;
-  --secondary: #fafafa;
-  --secondary-foreground: #18181b;
-  --muted: #f4f4f5;
-  --muted-foreground: #71717a;
-  --accent: #fff7ed;
-  --accent-foreground: #09090b;
-  --destructive: #dc2626;
-  --destructive-foreground: #ffffff;
-  --border: #e4e4e7;
-  --input: #e4e4e7;
-  --ring: #f97316;
-  --radius: 0.5rem;
-  --sidebar-bg: #ffffff;
+  --background: #F4F4F2;
+  --foreground: #141416;
+  --card: #FFFFFF;
+  --card-foreground: #141416;
+  --popover: #FFFFFF;
+  --popover-foreground: #141416;
+  --primary: #EA580C;
+  --primary-foreground: #FFFFFF;
+  --secondary: #F6F6F4;
+  --secondary-foreground: #141416;
+  --muted: #ECECE8;
+  --muted-foreground: #6C6C72;
+  --accent: #F0EFEA;
+  --accent-foreground: #141416;
+  --destructive: #DC2626;
+  --destructive-foreground: #FFFFFF;
+  --border: #E5E5E0;
+  --input: #E2E2DC;
+  --ring: #141416;
+  --radius: 0.75rem;
+  --sidebar-bg: #F9F9F7;
 }
 
 html.dark {
-  --background: #09090b;
-  --foreground: #fafafa;
-  --card: #0f0f12;
-  --card-foreground: #fafafa;
-  --popover: #111115;
-  --popover-foreground: #fafafa;
-  --primary: #f97316;
-  --primary-foreground: #ffffff;
-  --secondary: #18181c;
-  --secondary-foreground: #fafafa;
-  --muted: #18181c;
-  --muted-foreground: #a1a1aa;
-  --accent: #1c1c21;
-  --accent-foreground: #fafafa;
-  --destructive: #ef4444;
-  --destructive-foreground: #fafafa;
+  --background: #0B0B0D;
+  --foreground: #F5F5F4;
+  --card: #131316;
+  --card-foreground: #F5F5F4;
+  --popover: #16161A;
+  --popover-foreground: #F5F5F4;
+  --primary: #F97316;
+  --primary-foreground: #FFFFFF;
+  --secondary: #1B1B1F;
+  --secondary-foreground: #F5F5F4;
+  --muted: #1B1B1F;
+  --muted-foreground: #9A9AA2;
+  --accent: #1F1F24;
+  --accent-foreground: #F5F5F4;
+  --destructive: #EF4444;
+  --destructive-foreground: #FAFAFA;
   --border: #232329;
-  --input: #27272e;
-  --ring: #fb923c;
-  --sidebar-bg: #0b0b0e;
+  --input: #27272E;
+  --ring: #F5F5F4;
+  --sidebar-bg: #0E0E11;
 }
 
 @layer base {
@@ -94,37 +94,101 @@ html.dark {
 
   h1, h2, h3 {
     font-weight: 700;
-    letter-spacing: -0.03em;
+    letter-spacing: -0.028em;
     color: var(--foreground);
   }
 
   h4, h5, h6 {
     font-weight: 600;
-    letter-spacing: -0.02em;
+    letter-spacing: -0.018em;
     color: var(--foreground);
   }
 }
 
-/* --- Minimalist Action Gradient (Buttons & Active UI Only) --- */
+/* --- CreatVate Brand Action Pill --- */
 
 .btn-brand {
-  background-image: linear-gradient(135deg, #fb923c 0%, #f97316 45%, #ea580c 100%);
-  color: #ffffff;
+  background-image: linear-gradient(135deg, #FB923C 0%, #F97316 48%, #EA580C 100%);
+  color: #FFFFFF;
   border-color: transparent;
-  box-shadow: 0 1px 2px rgba(234, 88, 12, 0.22), 0 6px 16px -6px rgba(234, 88, 12, 0.38);
+  box-shadow: 0 1px 2px rgba(234, 88, 12, 0.20), 0 6px 16px -6px rgba(234, 88, 12, 0.35);
   transition: transform 0.15s ease, filter 0.15s ease, box-shadow 0.15s ease;
 }
 
 .btn-brand:hover:not(:disabled) {
   filter: brightness(1.04);
-  box-shadow: 0 2px 4px rgba(234, 88, 12, 0.28), 0 10px 20px -8px rgba(234, 88, 12, 0.45);
+  box-shadow: 0 2px 4px rgba(234, 88, 12, 0.25), 0 10px 20px -8px rgba(234, 88, 12, 0.42);
 }
 
 .btn-brand:active:not(:disabled) {
   transform: translateY(0.5px);
 }
 
-/* --- Minimalist Shadcn Style Utilities --- */
+/* --- Master Surface Hierarchy (Alabaster / White / Stone / Obsidian) --- */
+
+.app-canvas {
+  background-color: var(--background);
+  background-image:
+    radial-gradient(80% 50% at 12% 0%, rgba(234, 88, 12, 0.035) 0%, transparent 55%),
+    radial-gradient(70% 50% at 92% 100%, rgba(20, 20, 22, 0.03) 0%, transparent 55%);
+}
+
+html.dark .app-canvas {
+  background-color: var(--background);
+  background-image:
+    radial-gradient(80% 50% at 12% 0%, rgba(249, 115, 22, 0.07) 0%, transparent 55%),
+    radial-gradient(70% 50% at 92% 100%, rgba(255, 255, 255, 0.025) 0%, transparent 55%);
+}
+
+.surface-card {
+  background-color: var(--card);
+  border: 1px solid rgba(20, 20, 22, 0.07);
+  border-radius: 1rem;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.025), 0 8px 24px -18px rgba(0, 0, 0, 0.08);
+}
+
+html.dark .surface-card {
+  background-color: var(--card);
+  border-color: rgba(255, 255, 255, 0.075);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+.surface-subtle {
+  background-color: #F6F6F4;
+  border: 1px solid rgba(20, 20, 22, 0.055);
+  border-radius: 0.75rem;
+}
+
+html.dark .surface-subtle {
+  background-color: rgba(255, 255, 255, 0.035);
+  border-color: rgba(255, 255, 255, 0.065);
+}
+
+.surface-obsidian {
+  background-color: #141416;
+  color: #FAFAFA;
+  border: 1px solid #232327;
+  border-radius: 1rem;
+  box-shadow: 0 12px 32px -16px rgba(0, 0, 0, 0.35);
+}
+
+html.dark .surface-obsidian {
+  background-color: #1C1C21;
+  color: #FAFAFA;
+  border-color: rgba(255, 255, 255, 0.11);
+}
+
+.app-glass {
+  background-color: color-mix(in srgb, var(--card) 86%, transparent);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  border-color: rgba(20, 20, 22, 0.075);
+}
+
+html.dark .app-glass {
+  background-color: color-mix(in srgb, var(--card) 82%, transparent);
+  border-color: rgba(255, 255, 255, 0.08);
+}
 
 .bento-card {
   background-color: var(--card);
@@ -192,25 +256,14 @@ html.dark {
   border-color: var(--venue-glass-border);
 }
 
-/* --- Agency App Frosted-Glass Theme --- */
+/* --- Subtle Diagonal Hatch Pattern (Fixora-inspired charts/bars) --- */
 
-.app-canvas {
-  background-color: var(--background);
-  background-image:
-    radial-gradient(90% 60% at 10% 0%, rgba(234, 88, 12, 0.05) 0%, transparent 55%),
-    radial-gradient(80% 50% at 95% 100%, rgba(24, 24, 27, 0.04) 0%, transparent 55%);
-}
-
-html.dark .app-canvas {
-  background-color: var(--background);
-  background-image:
-    radial-gradient(90% 60% at 10% 0%, rgba(249, 115, 22, 0.08) 0%, transparent 55%),
-    radial-gradient(80% 50% at 95% 100%, rgba(255, 255, 255, 0.03) 0%, transparent 55%);
-}
-
-.app-glass {
-  background-color: color-mix(in srgb, var(--card) 78%, transparent);
-  backdrop-filter: blur(20px) saturate(150%);
-  -webkit-backdrop-filter: blur(20px) saturate(150%);
-  border-color: color-mix(in srgb, var(--border) 75%, transparent);
+.hatch-bar {
+  background-image: repeating-linear-gradient(
+    -55deg,
+    rgba(255, 255, 255, 0.20),
+    rgba(255, 255, 255, 0.20) 2px,
+    transparent 2px,
+    transparent 7px
+  );
 }

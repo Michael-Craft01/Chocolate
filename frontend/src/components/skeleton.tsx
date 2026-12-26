@@ -14,7 +14,7 @@ interface SkeletonProps extends React.HTMLAttributes<HTMLDivElement> {
 export function Skeleton({ className, ...props }: SkeletonProps) {
   return (
     <div
-      className={cn("animate-pulse rounded-md bg-zinc-800/50", className)}
+      className={cn("animate-pulse rounded-md bg-muted", className)}
       {...props}
     />
   );
@@ -24,7 +24,7 @@ export function TableSkeleton({ rows = 5 }: { rows?: number }) {
   return (
     <div className="w-full space-y-4">
       {[...Array(rows)].map((_, i) => (
-        <div key={i} className="flex items-center space-x-4 px-6 py-4 border-b border-white/5">
+        <div key={i} className="flex items-center space-x-4 px-6 py-4 border-b border-border/60">
           <Skeleton className="h-12 w-12 rounded-lg" />
           <div className="space-y-2 flex-1">
             <Skeleton className="h-4 w-[250px]" />
@@ -39,7 +39,7 @@ export function TableSkeleton({ rows = 5 }: { rows?: number }) {
 
 export function CardSkeleton() {
   return (
-    <div className="glass rounded-xl p-6 border border-white/5 space-y-4">
+    <div className="surface-card rounded-2xl p-6 space-y-4">
       <div className="flex justify-between items-start">
         <Skeleton className="h-10 w-10 rounded-lg" />
         <div className="flex gap-2">
@@ -55,7 +55,7 @@ export function CardSkeleton() {
         <Skeleton className="h-4 w-full" />
         <Skeleton className="h-4 w-full" />
       </div>
-      <div className="pt-4 border-t border-white/5 flex justify-between">
+      <div className="pt-4 border-t border-border/60 flex justify-between">
         <Skeleton className="h-4 w-20" />
         <Skeleton className="h-4 w-20" />
       </div>

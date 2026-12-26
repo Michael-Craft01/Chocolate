@@ -104,9 +104,9 @@ export function CommandPalette() {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="app-glass max-w-xl p-0 gap-0 overflow-hidden" showCloseButton={false}>
+      <DialogContent className="sm:max-w-xl rounded-2xl p-0 gap-0 overflow-hidden" showCloseButton={false}>
         <DialogTitle className="sr-only">Command Palette</DialogTitle>
-        <div className="flex items-center px-4 h-12 gap-3 border-b border-border/60">
+        <div className="flex items-center px-4 h-14 gap-3 border-b border-border">
           <Search className="h-4 w-4 text-muted-foreground shrink-0" />
           <Input
             autoFocus
@@ -115,7 +115,7 @@ export function CommandPalette() {
             onChange={(e) => setQuery(e.target.value)}
             className="flex-1 h-9 border-none bg-transparent shadow-none focus-visible:ring-0 px-0 text-sm"
           />
-          <Badge variant="outline" className="text-[10px] font-mono text-muted-foreground">
+          <Badge variant="secondary" className="rounded-full text-[10px] font-mono text-muted-foreground px-2">
             ESC
           </Badge>
         </div>

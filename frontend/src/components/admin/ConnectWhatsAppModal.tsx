@@ -95,7 +95,7 @@ export function ConnectWhatsAppModal({ workspace, onClose, onConnected }: Props)
 
   return (
     <Dialog open={Boolean(workspace)} onOpenChange={(next) => !next && handleClose()}>
-      <DialogContent className="app-glass max-w-lg max-h-[90vh] overflow-y-auto p-6">
+      <DialogContent className="sm:max-w-lg rounded-2xl max-h-[90vh] overflow-y-auto p-6">
         <DialogHeader>
           <DialogTitle className="text-base font-semibold">
             Connect WhatsApp{workspace ? ` · ${workspace.name}` : ""}
@@ -295,14 +295,14 @@ export function ConnectWhatsAppModal({ workspace, onClose, onConnected }: Props)
           <Separator />
 
           <div className="flex items-center justify-end gap-2">
-            <Button type="button" variant="outline" size="sm" onClick={handleClose}>
+            <Button type="button" variant="outline" size="sm" onClick={handleClose} className="rounded-full">
               Cancel
             </Button>
             <Button
               type="submit"
               size="sm"
               disabled={submitting}
-              className="btn-brand font-semibold"
+              className="rounded-full bg-foreground text-background hover:bg-foreground/90 font-semibold px-4"
             >
               {submitting ? "Connecting..." : "Connect"}
             </Button>

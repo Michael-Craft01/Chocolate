@@ -3,15 +3,15 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { RefreshCw, Search, ExternalLink, ArrowRight, Plus, Loader2 } from "lucide-react";
+import { RefreshCw, Search, ExternalLink, ArrowRight, Plus, Users, Radio } from "lucide-react";
 import { sameOriginJson } from "@/lib/api";
 import { WorkspaceOnboardingModal } from "@/components/admin/WorkspaceOnboardingModal";
 import type { CurrentUserInfo } from "@/components/admin/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Separator } from "@/components/ui/separator";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 interface ClientWorkspaceSummary {
   id: string;
@@ -44,6 +44,13 @@ interface ClientWorkspaceSummary {
   viewerRole: "ADMIN" | "CLIENT";
 }
 
+function venueInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "V";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+}
+
 export default function ClientsPage() {
   const router = useRouter();
   const [workspaces, setWorkspaces] = useState<ClientWorkspaceSummary[]>([]);
@@ -52,6 +59,7 @@ export default function ClientsPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"ALL" | "ACTIVE" | "PAUSED">("ALL");
   const [createOpen, setCreateOpen] = useState(false);
 
   const loadWorkspaces = useCallback(async () => {
@@ -76,21 +84,31 @@ export default function ClientsPage() {
   }, [loadWorkspaces]);
 
   const isAdmin = currentUser?.role === "ADMIN";
+  const activeCount = workspaces.filter((w) => w.isActive).length;
+  const pausedCount = workspaces.length - activeCount;
+
   const normalized = query.trim().toLowerCase();
-  const filtered = normalized
-    ? workspaces.filter(
-        (ws) =>
-          ws.name.toLowerCase().includes(normalized) ||
-          ws.slug.toLowerCase().includes(normalized) ||
-          ws.industry.toLowerCase().includes(normalized) ||
-          (ws.owner.email?.toLowerCase().includes(normalized) ?? false)
-      )
-    : workspaces;
+  const filtered = workspaces.filter((ws) => {
+    if (statusFilter === "ACTIVE" && !ws.isActive) return false;
+    if (statusFilter === "PAUSED" && ws.isActive) return false;
+    if (!normalized) return true;
+    return (
+      ws.name.toLowerCase().includes(normalized) ||
+      ws.slug.toLowerCase().includes(normalized) ||
+      ws.industry.toLowerCase().includes(normalized) ||
+      (ws.owner.email?.toLowerCase().includes(normalized) ?? false)
+    );
+  });
 
   return (
     <div className="flex flex-col gap-6 font-sans">
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-border/60 pb-5">
-        <h1 className="text-2xl font-bold tracking-tight text-foreground">Clients</h1>
+      <header className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <h1 className="text-[28px] font-bold tracking-[-0.03em] text-foreground">Clients</h1>
+          <Badge variant="secondary" className="rounded-full px-2.5 tabular-nums">
+            {workspaces.length}
+          </Badge>
+        </div>
 
         <div className="flex items-center gap-2">
           <Button
@@ -99,6 +117,7 @@ export default function ClientsPage() {
             size="sm"
             onClick={loadWorkspaces}
             disabled={loading}
+            className="h-9 rounded-full px-3.5 bg-card shadow-none text-xs"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
             <span>Refresh</span>
@@ -108,7 +127,7 @@ export default function ClientsPage() {
               type="button"
               size="sm"
               onClick={() => setCreateOpen(true)}
-              className="btn-brand font-semibold"
+              className="h-9 rounded-full px-4 bg-foreground text-background hover:bg-foreground/90 text-xs font-semibold shadow-sm"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>New Client</span>
@@ -118,15 +137,9 @@ export default function ClientsPage() {
       </header>
 
       {notice && (
-        <div className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-700 dark:text-emerald-300 flex items-center justify-between gap-3">
+        <div className="surface-card px-4 py-2.5 text-xs text-foreground flex items-center justify-between gap-3 border-emerald-500/30">
           <span>{notice}</span>
-          <Button
-            type="button"
-            variant="link"
-            size="xs"
-            onClick={() => setNotice(null)}
-            className="text-emerald-700 dark:text-emerald-300"
-          >
+          <Button type="button" variant="link" size="xs" onClick={() => setNotice(null)}>
             Dismiss
           </Button>
         </div>
@@ -135,133 +148,175 @@ export default function ClientsPage() {
       {error && (
         <div
           role="alert"
-          className="rounded-md border border-red-500/30 bg-red-500/10 px-4 py-3 text-xs text-red-700 dark:text-red-300"
+          className="rounded-2xl border border-red-500/25 bg-red-500/10 px-4 py-3 text-xs text-red-700 dark:text-red-300"
         >
           {error}
         </div>
       )}
 
+      {/* Segmented Status Tabs + Pill Search (Offers Img 3 pattern) */}
       {workspaces.length > 0 && (
-        <div className="flex items-center justify-between gap-3">
-          <div className="relative w-full max-w-sm">
-            <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <Tabs
+            value={statusFilter}
+            onValueChange={(v) => setStatusFilter(v as "ALL" | "ACTIVE" | "PAUSED")}
+          >
+            <TabsList className="h-10 rounded-full bg-card border border-border/70 p-1">
+              <TabsTrigger value="ALL" className="rounded-full px-3.5 text-xs gap-1.5 data-[state=active]:bg-foreground data-[state=active]:text-background">
+                <span>All</span>
+                <span className="text-[10px] opacity-75 tabular-nums">{workspaces.length}</span>
+              </TabsTrigger>
+              <TabsTrigger value="ACTIVE" className="rounded-full px-3.5 text-xs gap-1.5 data-[state=active]:bg-foreground data-[state=active]:text-background">
+                <span>Active</span>
+                <span className="text-[10px] opacity-75 tabular-nums">{activeCount}</span>
+              </TabsTrigger>
+              <TabsTrigger value="PAUSED" className="rounded-full px-3.5 text-xs gap-1.5 data-[state=active]:bg-foreground data-[state=active]:text-background">
+                <span>Paused</span>
+                <span className="text-[10px] opacity-75 tabular-nums">{pausedCount}</span>
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
+
+          <div className="relative w-full sm:w-72">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
             <Input
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search clients..."
-              className="h-9 pl-9 text-xs app-glass"
+              className="h-10 rounded-full pl-9 bg-card shadow-none text-xs"
             />
           </div>
-          <span className="text-xs text-muted-foreground tabular-nums shrink-0">
-            {filtered.length} {filtered.length === 1 ? "workspace" : "workspaces"}
-          </span>
         </div>
       )}
 
       {loading ? (
-        <div className="py-20 flex items-center justify-center">
-          <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          {[1, 2, 3].map((i) => (
+            <Skeleton key={i} className="h-56 rounded-2xl" />
+          ))}
         </div>
       ) : filtered.length === 0 ? (
-        <Card className="app-glass border shadow-none py-14">
-          <CardContent className="flex flex-col items-center justify-center gap-3 text-center">
-            <p className="text-sm font-semibold text-foreground">
-              {workspaces.length === 0
-                ? isAdmin
-                  ? "No clients yet"
-                  : "No workspace assigned"
-                : "No matching clients"}
-            </p>
-            {isAdmin && workspaces.length === 0 && (
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => setCreateOpen(true)}
-                className="btn-brand font-semibold"
-              >
-                New Client
-              </Button>
-            )}
-          </CardContent>
-        </Card>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {filtered.map((ws) => (
-            <Card
-              key={ws.id}
-              className="app-glass border shadow-none py-5 gap-4 flex flex-col justify-between hover:border-foreground/25 transition-colors"
+        <div className="surface-card py-16 px-6 flex flex-col items-center justify-center gap-3 text-center">
+          <p className="text-sm font-semibold text-foreground">
+            {workspaces.length === 0
+              ? isAdmin
+                ? "No client workspaces yet"
+                : "No workspace assigned"
+              : "No matching clients"}
+          </p>
+          {isAdmin && workspaces.length === 0 && (
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => setCreateOpen(true)}
+              className="h-9 rounded-full px-4 bg-foreground text-background hover:bg-foreground/90 text-xs font-semibold"
             >
-              <CardHeader className="px-5 flex-row items-start justify-between gap-3 space-y-0">
-                <div className="min-w-0">
-                  <CardTitle className="text-base font-semibold tracking-tight text-foreground truncate">
-                    {ws.name}
-                  </CardTitle>
-                  <p className="text-xs text-muted-foreground font-mono truncate mt-0.5">
-                    {ws.slug} · {ws.industry}
-                  </p>
+              Create First Client
+            </Button>
+          )}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          {filtered.map((ws) => (
+            <div
+              key={ws.id}
+              className="surface-card p-5 flex flex-col justify-between gap-4 transition-all hover:border-foreground/20"
+            >
+              {/* Top Row: Monogram + Title + Status Pill */}
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-foreground text-background text-xs font-bold">
+                    {venueInitials(ws.name)}
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="text-[15px] font-semibold tracking-tight text-foreground truncate">
+                      {ws.name}
+                    </h2>
+                    <p className="text-[11.5px] text-muted-foreground truncate">
+                      {ws.industry} · {ws.countryCode}
+                    </p>
+                  </div>
                 </div>
                 <Badge
                   variant="outline"
                   className={
                     ws.isActive
-                      ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 shrink-0"
-                      : "text-muted-foreground shrink-0"
+                      ? "rounded-full border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[10.5px] shrink-0"
+                      : "rounded-full text-muted-foreground text-[10.5px] shrink-0"
                   }
                 >
                   {ws.isActive ? "Active" : "Paused"}
                 </Badge>
-              </CardHeader>
+              </div>
 
-              <CardContent className="px-5 grid grid-cols-4 gap-2 text-center">
-                <div className="rounded-md border border-border/60 bg-background/50 py-2 px-1">
-                  <span className="block text-[10px] text-muted-foreground">VIPs</span>
-                  <span className="text-sm font-semibold tabular-nums text-foreground">
+              {/* Nested Soft-Stone Info Tiles (Offers Img 3 pattern) */}
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="surface-subtle p-3 flex flex-col gap-1">
+                  <span className="flex items-center gap-1.5 text-[10.5px] text-muted-foreground">
+                    <Users className="h-3 w-3" />
+                    <span>VIP Club</span>
+                  </span>
+                  <p className="text-sm font-bold tabular-nums text-foreground">
                     {ws.optedInSubscriberCount}
-                  </span>
+                    <span className="text-[11px] font-normal text-muted-foreground ml-1">
+                      · {ws._count.vouchers} vch
+                    </span>
+                  </p>
                 </div>
-                <div className="rounded-md border border-border/60 bg-background/50 py-2 px-1">
-                  <span className="block text-[10px] text-muted-foreground">Vouchers</span>
-                  <span className="text-sm font-semibold tabular-nums text-foreground">
-                    {ws._count.vouchers}
-                  </span>
-                </div>
-                <div className="rounded-md border border-border/60 bg-background/50 py-2 px-1">
-                  <span className="block text-[10px] text-muted-foreground">Campaigns</span>
-                  <span className="text-sm font-semibold tabular-nums text-foreground">
-                    {ws._count.campaigns}
-                  </span>
-                </div>
-                <div className="rounded-md border border-border/60 bg-background/50 py-2 px-1">
-                  <span className="block text-[10px] text-muted-foreground">WhatsApp</span>
-                  <span className="text-sm font-semibold tabular-nums text-foreground">
-                    {ws.connectedWhatsAppCount}
-                  </span>
-                </div>
-              </CardContent>
 
-              <Separator />
+                <div className="surface-subtle p-3 flex flex-col gap-1">
+                  <span className="flex items-center gap-1.5 text-[10.5px] text-muted-foreground">
+                    <Radio className="h-3 w-3" />
+                    <span>Channels</span>
+                  </span>
+                  <p className="text-sm font-bold tabular-nums text-foreground">
+                    {ws.connectedWhatsAppCount} WA
+                    <span className="text-[11px] font-normal text-muted-foreground ml-1">
+                      · {ws._count.campaigns} camp
+                    </span>
+                  </p>
+                </div>
+              </div>
 
-              <CardFooter className="px-5 flex items-center justify-between gap-2">
+              {/* Dual-Pill Footer Actions (Offers Img 3 pattern) */}
+              <div className="flex items-center gap-2 pt-1">
                 {ws.primaryQr ? (
-                  <Button asChild variant="ghost" size="sm" className="px-2 text-xs text-muted-foreground">
+                  <Button
+                    asChild
+                    variant="outline"
+                    size="sm"
+                    className="flex-1 h-9 rounded-full bg-background/60 shadow-none text-xs font-medium"
+                  >
                     <a href={ws.primaryQr.publicUrl} target="_blank" rel="noreferrer">
-                      <span>/c/{ws.primaryQr.code}</span>
+                      <span>Live Site</span>
                       <ExternalLink className="h-3 w-3" />
                     </a>
                   </Button>
                 ) : (
-                  <span className="text-xs text-muted-foreground">—</span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled
+                    className="flex-1 h-9 rounded-full shadow-none text-xs"
+                  >
+                    No Site
+                  </Button>
                 )}
 
-                <Button asChild size="sm" className="btn-brand font-semibold">
+                <Button
+                  asChild
+                  size="sm"
+                  className="flex-1 h-9 rounded-full bg-foreground text-background hover:bg-foreground/90 text-xs font-semibold shadow-sm"
+                >
                   <Link href={`/clients/${ws.id}`}>
-                    <span>Open</span>
+                    <span>Open Hub</span>
                     <ArrowRight className="h-3.5 w-3.5" />
                   </Link>
                 </Button>
-              </CardFooter>
-            </Card>
+              </div>
+            </div>
           ))}
         </div>
       )}

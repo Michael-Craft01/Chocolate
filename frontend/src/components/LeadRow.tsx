@@ -71,7 +71,7 @@ export function LeadRow({
   const outreachMessage = cleanOutreachMessage(lead.suggestedMessage || "");
 
   return (
-    <Card className="app-glass border py-0 gap-0 shadow-none overflow-hidden transition-colors hover:border-foreground/25">
+    <Card className="surface-card rounded-2xl border-0 py-0 gap-0 overflow-hidden transition-all">
       <div
         className="flex items-center justify-between gap-4 p-4 cursor-pointer"
         onClick={() => setExpanded(!expanded)}
@@ -179,7 +179,7 @@ export function LeadRow({
                 </div>
 
                 {lead.business.phone && (
-                  <Button asChild size="sm" className="btn-brand font-semibold">
+                  <Button asChild size="sm" className="rounded-full bg-foreground text-background hover:bg-foreground/90 font-semibold">
                     <a
                       href={`https://wa.me/${lead.business.phone.replace(/\D/g, "")}?text=${encodeURIComponent(outreachMessage)}`}
                       target="_blank"
@@ -196,6 +196,7 @@ export function LeadRow({
                   variant="outline"
                   size="sm"
                   onClick={() => copyFullIntel(lead)}
+                  className="rounded-full"
                 >
                   {copiedId === lead.id ? (
                     <CheckCircle2 className="h-3.5 w-3.5" />

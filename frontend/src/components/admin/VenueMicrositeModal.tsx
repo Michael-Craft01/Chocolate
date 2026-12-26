@@ -424,7 +424,7 @@ export function VenueMicrositeModal({
       <div
         className={
           inline
-            ? "w-full rounded-xl border border-border app-glass text-foreground flex flex-col overflow-hidden"
+            ? "w-full rounded-2xl surface-card text-foreground flex flex-col overflow-hidden"
             : "w-full flex flex-col overflow-hidden"
         }
       >
@@ -1158,7 +1158,7 @@ export function VenueMicrositeModal({
 
           <div className="flex items-center justify-end gap-2 px-5 py-3.5 shrink-0">
             {!inline && (
-              <Button type="button" variant="outline" size="sm" onClick={onClose}>
+              <Button type="button" variant="outline" size="sm" onClick={onClose} className="rounded-full">
                 Close
               </Button>
             )}
@@ -1166,7 +1166,7 @@ export function VenueMicrositeModal({
               type="submit"
               size="sm"
               disabled={saving || loading}
-              className="btn-brand font-semibold"
+              className="rounded-full bg-foreground text-background hover:bg-foreground/90 font-semibold px-4"
             >
               {saving ? "Saving..." : "Save"}
             </Button>
@@ -1179,7 +1179,7 @@ export function VenueMicrositeModal({
 
   return (
     <Dialog open={true} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="app-glass max-w-4xl max-h-[90vh] p-0 gap-0 overflow-hidden flex flex-col">
+      <DialogContent className="sm:max-w-4xl rounded-2xl max-h-[90vh] p-0 gap-0 overflow-hidden flex flex-col">
         <DialogHeader className="px-5 py-4 border-b border-border/60 shrink-0">
           <DialogTitle className="text-base font-semibold">
             {workspace.name}
