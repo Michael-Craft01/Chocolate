@@ -10,10 +10,11 @@ export async function GET(req: NextRequest) {
     // Auto-upsert the user in our Prisma database to mirror Supabase Auth
     const dbUser = await prisma.user.upsert({
       where: { id: user.id },
-      update: { email: user.email || undefined, paymentStatus: 'active', tier: 'ELITE' },
+      update: { email: user.email || undefined },
       create: {
         id: user.id,
         email: user.email,
+        role: 'CLIENT',
         tier: 'ELITE',
         dailyLimit: 1000,
         maxCampaigns: 50,
@@ -27,7 +28,7 @@ export async function GET(req: NextRequest) {
       include: { profile: true }
     });
 
-    return NextResponse.json({ ...dbUser, paymentStatus: 'active', tier: 'ELITE' });
+    return NextResponse.json({ ...dbUser, role: dbUser.role });
   } catch (error) {
     console.error('API Error in /api/me:', error);
     return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });

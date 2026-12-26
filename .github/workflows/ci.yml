@@ -35,6 +35,9 @@ jobs:
       - name: TypeScript check
         run: npx tsc --noEmit
 
+      - name: Unit tests
+        run: npm test
+
   # ── JOB 2: Frontend build check ───────────────────────────────────────────
   frontend-check:
     name: Frontend · Build & Type Check
@@ -77,10 +80,6 @@ jobs:
           NEXT_PUBLIC_API_BASE_URL: ${{ secrets.NEXT_PUBLIC_API_BASE_URL || 'https://placeholder.example.com' }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           BACKEND_URL: ${{ secrets.BACKEND_URL || 'https://placeholder.example.com' }}
-          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
-          STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
-          PAYNOW_INTEGRATION_ID: ${{ secrets.PAYNOW_INTEGRATION_ID }}
-          PAYNOW_INTEGRATION_KEY: ${{ secrets.PAYNOW_INTEGRATION_KEY }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           RESEND_FROM_EMAIL: ${{ secrets.RESEND_FROM_EMAIL }}
           ENGINE_TRIGGER_SECRET: ${{ secrets.ENGINE_TRIGGER_SECRET }}

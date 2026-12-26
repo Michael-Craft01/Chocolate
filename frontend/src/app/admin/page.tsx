@@ -54,8 +54,10 @@ interface AdminHealth {
   staleCoexistence: Array<{ id: string; displayPhoneNumber: string; workspace: { name: string } }>;
 }
 
-function getBackendBaseUrl(): string {
-  return (process.env.NEXT_PUBLIC_BACKEND_URL || process.env.NEXT_PUBLIC_API_URL || "http://localhost:3005").replace(/\/+$/, "");
+function getApiPath(path: string): string {
+  const configured = process.env.NEXT_PUBLIC_API_BASE_URL?.trim();
+  const base = configured && configured.startsWith("http") ? configured.replace(/\/+$/, "") : "";
+  return `${base}${path.startsWith("/") ? path : `/${path}`}`;
 }
 
 export default function AdminPanelPage() {
@@ -74,7 +76,7 @@ export default function AdminPanelPage() {
       throw new Error("Please sign in with an administrator account.");
     }
 
-    const res = await fetch(`${getBackendBaseUrl()}${path}`, {
+    const res = await fetch(getApiPath(path), {
       ...init,
       headers: {
         "Content-Type": "application/json",

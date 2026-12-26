@@ -1,0 +1,42 @@
+name: WhatsApp Spaced Dispatch
+
+on:
+  # Every 15 minutes during 07:00-16:59 UTC (09:00-18:59 Africa/Harare)
+  schedule:
+    - cron: "*/15 7-16 * * *"
+
+  # Instant manual run from GitHub Actions UI
+  workflow_dispatch:
+
+concurrency:
+  group: whatsapp-spaced-dispatch
+  cancel-in-progress: false
+
+jobs:
+  dispatch-tick:
+    name: Ping Vercel Dispatch Endpoint
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+
+    steps:
+      - name: Trigger spaced dispatch tick
+        env:
+          APP_URL: ${{ vars.APP_URL || 'https://app.creatvatestudio.co.zw' }}
+          ENGINE_TRIGGER_SECRET: ${{ secrets.ENGINE_TRIGGER_SECRET }}
+        run: |
+          if [ -z "$ENGINE_TRIGGER_SECRET" ]; then
+            echo "ERROR: ENGINE_TRIGGER_SECRET repository secret is not set."
+            exit 1
+          fi
+          RESPONSE=$(curl -sS -w "\n%{http_code}" -X POST \
+            -H "x-engine-key: $ENGINE_TRIGGER_SECRET" \
+            -H "Content-Type: application/json" \
+            --max-time 60 \
+            "${APP_URL%/}/api/internal/dispatch")
+          HTTP_CODE=$(echo "$RESPONSE" | tail -n1)
+          BODY=$(echo "$RESPONSE" | sed '$d')
+          echo "HTTP $HTTP_CODE"
+          echo "$BODY"
+          if [ "$HTTP_CODE" -lt 200 ] || [ "$HTTP_CODE" -ge 300 ]; then
+            exit 1
+          fi

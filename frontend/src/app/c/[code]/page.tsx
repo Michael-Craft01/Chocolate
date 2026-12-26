@@ -41,8 +41,10 @@ const MONTHS = [
   "December",
 ];
 
-function getBackendBaseUrl(): string {
-  return (process.env.NEXT_PUBLIC_BACKEND_URL || process.env.NEXT_PUBLIC_API_URL || "http://localhost:3005").replace(/\/+$/, "");
+function getApiPath(path: string): string {
+  const configured = process.env.NEXT_PUBLIC_API_BASE_URL?.trim();
+  const base = configured && configured.startsWith("http") ? configured.replace(/\/+$/, "") : "";
+  return `${base}${path.startsWith("/") ? path : `/${path}`}`;
 }
 
 export default function QrVipOptInPage() {
@@ -72,7 +74,7 @@ export default function QrVipOptInPage() {
     let active = true;
     const loadCard = async () => {
       try {
-        const res = await fetch(`${getBackendBaseUrl()}/api/public/qr/${encodeURIComponent(code)}`);
+        const res = await fetch(getApiPath(`/api/public/qr/${encodeURIComponent(code)}`));
         const data = await res.json();
         if (!res.ok) {
           if (active) setLoadError(data?.error || "This card is no longer active.");
@@ -103,7 +105,7 @@ export default function QrVipOptInPage() {
 
     setSubmitting(true);
     try {
-      const res = await fetch(`${getBackendBaseUrl()}/api/public/qr/${encodeURIComponent(code)}/opt-in`, {
+      const res = await fetch(getApiPath(`/api/public/qr/${encodeURIComponent(code)}/opt-in`), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
