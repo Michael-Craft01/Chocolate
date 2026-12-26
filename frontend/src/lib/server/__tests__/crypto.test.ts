@@ -101,6 +101,7 @@ test('decryptSecret rejects tampered ciphertext, tag, IV, and wrong key without 
 
 test('loadTokenKeyring supports rotation across multiple versions', () => {
     const keyring = loadTokenKeyring({
+        NODE_ENV: 'test',
         TOKEN_KEY_VERSION: '2',
         TOKEN_ENCRYPTION_KEYS: `v1:${KEY_V1_HEX}`,
         TOKEN_ENCRYPTION_KEY: KEY_V2_B64,
@@ -119,15 +120,17 @@ test('loadTokenKeyring supports rotation across multiple versions', () => {
 
 test('loadTokenKeyring rejects duplicate versions and missing active key', () => {
     assert.throws(() => loadTokenKeyring({
+        NODE_ENV: 'test',
         TOKEN_KEY_VERSION: '1',
         TOKEN_ENCRYPTION_KEYS: `v1:${KEY_V1_HEX}`,
         TOKEN_ENCRYPTION_KEY: KEY_V2_B64,
     }));
     assert.throws(() => loadTokenKeyring({
+        NODE_ENV: 'test',
         TOKEN_KEY_VERSION: '3',
         TOKEN_ENCRYPTION_KEYS: `v1:${KEY_V1_HEX},v2:${KEY_V2_B64}`,
     }));
-    assert.throws(() => loadTokenKeyring({ TOKEN_KEY_VERSION: '0', TOKEN_ENCRYPTION_KEY: KEY_V1_HEX }));
+    assert.throws(() => loadTokenKeyring({ NODE_ENV: 'test', TOKEN_KEY_VERSION: '0', TOKEN_ENCRYPTION_KEY: KEY_V1_HEX }));
 });
 
 test('timingSafeEqualString handles matches, mismatches, differing lengths, and bad types', () => {
