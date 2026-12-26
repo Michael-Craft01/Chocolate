@@ -2,35 +2,6 @@
 
 import { createClient } from "@/lib/supabase";
 
-/**
- * Browser calls prefer same-origin Next API routes in local development. This
- * avoids CORS and localhost port drift while the Next API proxies or handles
- * server work.
- */
-const resolveApiBaseUrl = () => {
-  const envUrl = process.env.NEXT_PUBLIC_API_BASE_URL;
-
-  if (typeof window !== "undefined") {
-    const localHostnames = new Set(["localhost", "127.0.0.1", "::1"]);
-    if (localHostnames.has(window.location.hostname)) return "";
-  }
-
-  if (envUrl && envUrl.startsWith("http")) {
-    if (envUrl.includes("vercel.app:3005")) {
-      return envUrl.replace(":3005", "");
-    }
-    return envUrl.replace(/\/$/, "");
-  }
-
-  return "";
-};
-
-const apiBaseUrl = resolveApiBaseUrl();
-
-if (typeof window !== "undefined") {
-  console.log(`%c[HyprLead API] Backend: ${apiBaseUrl || "same-origin"}`, "color: #3b82f6; font-weight: bold;");
-}
-
 export class ApiAuthError extends Error {
   constructor(message = "Authentication required") {
     super(message);
@@ -40,9 +11,9 @@ export class ApiAuthError extends Error {
 
 export class ApiRequestError extends Error {
   status: number;
-  details?: any[];
+  details?: unknown[];
 
-  constructor(status: number, message: string, details?: any[]) {
+  constructor(status: number, message: string, details?: unknown[]) {
     super(message);
     this.name = "ApiRequestError";
     this.status = status;
@@ -50,62 +21,13 @@ export class ApiRequestError extends Error {
   }
 }
 
-export async function authFetch(path: string, init: RequestInit = {}) {
-  const supabase = createClient();
-  const { data: { session } } = await supabase.auth.getSession();
-
-  if (!session) throw new ApiAuthError();
-
-  const sanitizedPath = path.startsWith("/") ? path : `/${path}`;
-  const fullUrl = `${apiBaseUrl}${sanitizedPath}`;
-
-  if (process.env.NODE_ENV === "development") {
-    console.log(`[API] ${init.method || "GET"} ${fullUrl}`);
-  }
-
+async function buildAuthHeaders(init: RequestInit): Promise<Headers> {
   const headers = new Headers(init.headers || {});
-  headers.set("Authorization", `Bearer ${session.access_token}`);
-  if (!headers.has("Content-Type") && init.body) {
-    headers.set("Content-Type", "application/json");
-  }
-
-  return fetch(fullUrl, {
-    ...init,
-    headers,
-  });
-}
-
-export async function authJson<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const response = await authFetch(path, init);
-  let payload: any = null;
-
-  try {
-    payload = await response.json();
-  } catch {
-    // Ignore JSON parse errors for empty error responses.
-  }
-
-  if (!response.ok) {
-    const message = payload?.message || payload?.error || `Request failed (${response.status})`;
-    const details = payload?.details;
-    throw new ApiRequestError(response.status, message, details);
-  }
-
-  return (payload ?? {}) as T;
-}
-
-/**
- * Same-origin JSON helper for Next.js App Router API routes (/api/me, /api/admin/*, /api/workspaces/*).
- * Always sends session cookies (credentials: "same-origin") and attaches the Supabase Bearer token
- * when available — never blocks cookie-authenticated requests client-side if getSession() is empty.
- */
-export async function sameOriginJson<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const sanitizedPath = path.startsWith("/") ? path : `/${path}`;
-  const headers = new Headers(init.headers || {});
-
   try {
     const supabase = createClient();
-    const { data: { session } } = await supabase.auth.getSession();
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
     if (session?.access_token && !headers.has("Authorization")) {
       headers.set("Authorization", `Bearer ${session.access_token}`);
     }
@@ -113,17 +35,29 @@ export async function sameOriginJson<T>(path: string, init: RequestInit = {}): P
     // Fall back to cookie-based auth on the server.
   }
 
-  if (init.body && !headers.has("Content-Type")) {
+  if (init.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
+  return headers;
+}
 
-  const response = await fetch(sanitizedPath, {
+/**
+ * Same-origin authenticated fetch helper for Next.js App Router API routes.
+ * Sends session cookies and attaches Supabase Bearer token when available.
+ */
+export async function authFetch(path: string, init: RequestInit = {}) {
+  const sanitizedPath = path.startsWith("/") ? path : `/${path}`;
+  const headers = await buildAuthHeaders(init);
+
+  return fetch(sanitizedPath, {
     ...init,
     credentials: "same-origin",
     headers,
-    cache: "no-store",
+    cache: init.cache ?? "no-store",
   });
+}
 
+async function parseJsonResponse<T>(response: Response): Promise<T> {
   let payload: Record<string, unknown> | null = null;
   try {
     payload = (await response.json()) as Record<string, unknown>;
@@ -144,6 +78,16 @@ export async function sameOriginJson<T>(path: string, init: RequestInit = {}): P
   return (payload ?? {}) as T;
 }
 
+export async function authJson<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await authFetch(path, init);
+  return parseJsonResponse<T>(response);
+}
+
+/**
+ * Alias kept for same-origin API callers (/api/me, /api/admin/*, /api/workspaces/*).
+ */
+export const sameOriginJson = authJson;
+
 export function getApiBaseUrl() {
-  return apiBaseUrl;
+  return "";
 }

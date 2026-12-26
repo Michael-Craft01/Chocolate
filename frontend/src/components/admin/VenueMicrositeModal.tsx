@@ -12,21 +12,37 @@ import type {
   VenueThemePreset,
 } from "@/lib/server/microsite";
 import { VENUE_THEME_LIST } from "@/components/vip/venueThemes";
+import { QrPrintPreview } from "./QrPrintPreview";
 import type { WorkspaceRow } from "./types";
+
+export type VenueMicrositeTab = "profile" | "menu" | "events" | "socials" | "vip_qr";
+
+interface VenueQrCardSummary {
+  id: string;
+  code: string;
+  label: string;
+  perkTitle: string;
+  perkDescription: string | null;
+  termsText: string | null;
+  scanCount: number;
+  publicUrl: string;
+  subscribersCount: number;
+  vouchersCount: number;
+}
 
 interface Props {
   workspace: WorkspaceRow | null;
+  initialTab?: VenueMicrositeTab;
   onClose: () => void;
   onSaved: (workspaceName: string) => Promise<void> | void;
 }
 
-type TabKey = "profile" | "menu" | "events" | "socials";
-
-const TABS: Array<{ key: TabKey; label: string }> = [
+const TABS: Array<{ key: VenueMicrositeTab; label: string }> = [
   { key: "profile", label: "Theme & Profile" },
   { key: "menu", label: "Menu & Photos" },
   { key: "events", label: "Events & News" },
   { key: "socials", label: "Socials" },
+  { key: "vip_qr", label: "VIP & QR" },
 ];
 
 function createBlankItem(): VenueMenuItem {
@@ -57,8 +73,13 @@ function safeThumbSrc(url: string | null | undefined): string | null {
   }
 }
 
-export function VenueMicrositeModal({ workspace, onClose, onSaved }: Props) {
-  const [tab, setTab] = useState<TabKey>("profile");
+export function VenueMicrositeModal({
+  workspace,
+  initialTab = "profile",
+  onClose,
+  onSaved,
+}: Props) {
+  const [tab, setTab] = useState<VenueMicrositeTab>(initialTab);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [aiBusyKey, setAiBusyKey] = useState<string | null>(null);
@@ -81,6 +102,14 @@ export function VenueMicrositeModal({ workspace, onClose, onSaved }: Props) {
   const [website, setWebsite] = useState("");
   const [venuePhone, setVenuePhone] = useState("");
 
+  const [qrCard, setQrCard] = useState<VenueQrCardSummary | null>(null);
+  const [perkTitle, setPerkTitle] = useState("");
+  const [perkDescription, setPerkDescription] = useState("");
+  const [termsText, setTermsText] = useState("");
+  const [voucherCode, setVoucherCode] = useState("");
+  const [redeeming, setRedeeming] = useState(false);
+  const [copiedUrl, setCopiedUrl] = useState(false);
+
   const loadMicrosite = useCallback(async () => {
     if (!workspace) return;
     setLoading(true);
@@ -90,6 +119,7 @@ export function VenueMicrositeModal({ workspace, onClose, onSaved }: Props) {
       const res = await sameOriginJson<{
         googleReviewUrl: string | null;
         microsite: VenueMicrositeConfig;
+        qrCard?: VenueQrCardSummary | null;
       }>(`/api/workspaces/${encodeURIComponent(workspace.id)}/microsite`);
 
       setThemePreset(res.microsite.themePreset || "crisp_orange");
@@ -106,6 +136,12 @@ export function VenueMicrositeModal({ workspace, onClose, onSaved }: Props) {
       setTiktok(res.microsite.socials.tiktok || "");
       setWebsite(res.microsite.socials.website || "");
       setVenuePhone(res.microsite.socials.phone || "");
+      setQrCard(res.qrCard ?? null);
+      setPerkTitle(res.qrCard?.perkTitle || workspace.defaultPerkTitle || "");
+      setPerkDescription(res.qrCard?.perkDescription || "");
+      setTermsText(res.qrCard?.termsText || workspace.defaultPerkTerms || "");
+      setVoucherCode("");
+      setCopiedUrl(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load venue microsite.");
     } finally {
@@ -115,21 +151,21 @@ export function VenueMicrositeModal({ workspace, onClose, onSaved }: Props) {
 
   useEffect(() => {
     if (!workspace) return;
-    setTab("profile");
+    setTab(initialTab);
     loadMicrosite();
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [workspace, loadMicrosite, onClose]);
+  }, [workspace, initialTab, loadMicrosite, onClose]);
 
   if (!workspace) return null;
 
   const generateAiCopy = async (
     busyKey: string,
     payload: {
-      kind: "tagline" | "dish_description" | "event_description";
+      kind: "tagline" | "dish_description" | "event_description" | "perk_description";
       title?: string;
       sectionTitle?: string;
       dateLabel?: string;
@@ -283,35 +319,83 @@ export function VenueMicrositeModal({ workspace, onClose, onSaved }: Props) {
     }
   };
 
+  const handleRedeemVoucher = async () => {
+    const code = voucherCode.trim();
+    if (!code) return;
+    setRedeeming(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await sameOriginJson<{ voucher?: { code?: string; title?: string } }>(
+        `/api/workspaces/${encodeURIComponent(workspace.id)}/vouchers/${encodeURIComponent(code)}/redeem`,
+        { method: "POST" }
+      );
+      setNotice(`Redeemed voucher ${res.voucher?.code || code}.`);
+      setVoucherCode("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Voucher redemption failed.");
+    } finally {
+      setRedeeming(false);
+    }
+  };
+
+  const handleCopyQrUrl = async () => {
+    if (!qrCard) return;
+    try {
+      await navigator.clipboard.writeText(qrCard.publicUrl);
+      setCopiedUrl(true);
+      setTimeout(() => setCopiedUrl(false), 1800);
+    } catch {
+      setError("Could not copy URL to clipboard.");
+    }
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
     setError(null);
     setNotice(null);
     try {
-      await sameOriginJson(`/api/workspaces/${encodeURIComponent(workspace.id)}/microsite`, {
-        method: "PATCH",
-        body: JSON.stringify({
-          googleReviewUrl: googleReviewUrl.trim() || null,
-          microsite: {
-            themePreset,
-            tagline: tagline.trim() || null,
-            address: address.trim() || null,
-            openingHours: openingHours.trim() || null,
-            heroImages: heroImages.slice(0, 5),
-            menuSections,
-            events,
-            socials: {
-              instagram: instagram.trim() || null,
-              facebook: facebook.trim() || null,
-              tiktok: tiktok.trim() || null,
-              website: website.trim() || null,
-              phone: venuePhone.trim() || null,
+      const vipPerk: {
+        perkTitle?: string;
+        perkDescription: string | null;
+        termsText: string | null;
+      } = {
+        perkDescription: perkDescription.trim() || null,
+        termsText: termsText.trim() || null,
+      };
+      if (perkTitle.trim()) {
+        vipPerk.perkTitle = perkTitle.trim();
+      }
+
+      const saved = await sameOriginJson<{ qrCard?: VenueQrCardSummary | null }>(
+        `/api/workspaces/${encodeURIComponent(workspace.id)}/microsite`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            googleReviewUrl: googleReviewUrl.trim() || null,
+            vipPerk,
+            microsite: {
+              themePreset,
+              tagline: tagline.trim() || null,
+              address: address.trim() || null,
+              openingHours: openingHours.trim() || null,
+              heroImages: heroImages.slice(0, 5),
+              menuSections,
+              events,
+              socials: {
+                instagram: instagram.trim() || null,
+                facebook: facebook.trim() || null,
+                tiktok: tiktok.trim() || null,
+                website: website.trim() || null,
+                phone: venuePhone.trim() || null,
+              },
             },
-          },
-        }),
-      });
-      setNotice("Saved. All NFC/QR cards for this venue now reflect the latest website.");
+          }),
+        }
+      );
+      if (saved.qrCard) setQrCard(saved.qrCard);
+      setNotice("Saved. The uniform NFC/QR card for this venue now reflects the latest website.");
       await onSaved(workspace.name);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save venue microsite.");
@@ -329,7 +413,7 @@ export function VenueMicrositeModal({ workspace, onClose, onSaved }: Props) {
       onClick={onClose}
     >
       <div
-        className="w-full max-w-3xl rounded-xl border border-border bg-card text-foreground shadow-2xl max-h-[90vh] flex flex-col overflow-hidden"
+        className="w-full max-w-4xl rounded-xl border border-border bg-card text-foreground shadow-2xl max-h-[90vh] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-border px-5 py-4 shrink-0">
@@ -951,6 +1035,145 @@ export function VenueMicrositeModal({ workspace, onClose, onSaved }: Props) {
                         className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
                       />
                     </label>
+                  </div>
+                )}
+
+                {tab === "vip_qr" && (
+                  <div className="grid grid-cols-1 lg:grid-cols-[1fr_340px] gap-6 items-start">
+                    <div className="space-y-5 min-w-0">
+                      <div className="space-y-1">
+                        <h3 className="text-sm font-bold text-foreground">
+                          Uniform NFC / QR Card &amp; VIP Perk
+                        </h3>
+                        <p className="text-xs text-muted-foreground">
+                          One QR code serves every table at this venue and pulls all details
+                          automatically from this microsite.
+                        </p>
+                      </div>
+
+                      <div className="space-y-3">
+                        <label className="space-y-1 block">
+                          <span className="text-xs font-medium text-muted-foreground block">
+                            VIP Perk Title
+                          </span>
+                          <input
+                            type="text"
+                            maxLength={160}
+                            value={perkTitle}
+                            onChange={(e) => setPerkTitle(e.target.value)}
+                            placeholder="10% off next visit"
+                            className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
+                          />
+                        </label>
+
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-medium text-muted-foreground">
+                              Perk Description
+                            </span>
+                            <button
+                              type="button"
+                              disabled={aiBusyKey !== null || !perkTitle.trim()}
+                              onClick={() =>
+                                generateAiCopy(
+                                  "vip-perk-description",
+                                  {
+                                    kind: "perk_description",
+                                    title: perkTitle.trim(),
+                                    draft: perkDescription.trim() || undefined,
+                                  },
+                                  (text) => setPerkDescription(text)
+                                )
+                              }
+                              className="h-6 px-2 rounded border border-border bg-background hover:bg-accent text-[10px] font-semibold inline-flex items-center gap-1 disabled:opacity-50 cursor-pointer"
+                            >
+                              <Sparkles className="h-2.5 w-2.5 text-primary" />
+                              <span>
+                                {aiBusyKey === "vip-perk-description" ? "Writing..." : "AI Write"}
+                              </span>
+                            </button>
+                          </div>
+                          <input
+                            type="text"
+                            maxLength={1000}
+                            value={perkDescription}
+                            onChange={(e) => setPerkDescription(e.target.value)}
+                            placeholder="Join our VIP Club for exclusive offers, priority updates, and birthday treats."
+                            className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
+                          />
+                        </div>
+
+                        <label className="space-y-1 block">
+                          <span className="text-xs font-medium text-muted-foreground block">
+                            Terms &amp; Conditions{" "}
+                            <span className="font-normal opacity-80">(optional)</span>
+                          </span>
+                          <input
+                            type="text"
+                            maxLength={1000}
+                            value={termsText}
+                            onChange={(e) => setTermsText(e.target.value)}
+                            placeholder="Valid dine-in only. One per guest."
+                            className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
+                          />
+                        </label>
+                      </div>
+
+                      {qrCard && (
+                        <p className="text-xs text-muted-foreground tabular-nums border-t border-border pt-3">
+                          Scans: {qrCard.scanCount} · VIP Subscribers: {qrCard.subscribersCount} ·
+                          Vouchers: {qrCard.vouchersCount}
+                        </p>
+                      )}
+
+                      <div className="border-t border-border pt-4 space-y-2">
+                        <span className="text-xs font-medium text-muted-foreground block">
+                          Redeem Single-Use Voucher Code
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            value={voucherCode}
+                            onChange={(e) => setVoucherCode(e.target.value.toUpperCase())}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                handleRedeemVoucher();
+                              }
+                            }}
+                            placeholder="VIP-XXXXXX"
+                            className="flex-1 min-w-0 h-9 rounded-md border border-input bg-background px-3 text-sm font-mono uppercase"
+                          />
+                          <button
+                            type="button"
+                            disabled={redeeming || !voucherCode.trim()}
+                            onClick={handleRedeemVoucher}
+                            className="h-9 px-4 rounded-md border border-border bg-background hover:bg-accent text-xs font-medium disabled:opacity-50 cursor-pointer shrink-0"
+                          >
+                            {redeeming ? "Redeeming..." : "Redeem"}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="lg:sticky lg:top-0">
+                      <QrPrintPreview
+                        workspaceName={workspace.name}
+                        workspaceSlug={workspace.slug}
+                        card={
+                          qrCard
+                            ? {
+                                code: qrCard.code,
+                                label: workspace.name,
+                                perkTitle: perkTitle.trim() || qrCard.perkTitle,
+                                publicUrl: qrCard.publicUrl,
+                              }
+                            : null
+                        }
+                        onCopyUrl={qrCard ? handleCopyQrUrl : undefined}
+                        copied={copiedUrl}
+                      />
+                    </div>
                   </div>
                 )}
               </>

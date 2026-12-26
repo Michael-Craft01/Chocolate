@@ -20,11 +20,31 @@ test('validateCreateWorkspace accepts valid input and applies defaults', () => {
   });
   assert.equal(res.ok, true);
   if (res.ok) {
+    assert.equal(res.data.ownerId, 'user-123');
+    assert.equal(res.data.ownerEmail, null);
     assert.equal(res.data.timezone, 'Africa/Harare');
     assert.equal(res.data.countryCode, 'ZW');
     assert.equal(res.data.monthlyB2bTarget, 200);
     assert.equal(res.data.dailyLeadLimit, 20);
   }
+
+  const byEmail = validateCreateWorkspace({
+    ownerEmail: 'Owner@Restaurant.co.zw',
+    name: 'Garden Cafe',
+    slug: 'garden-cafe',
+  });
+  assert.equal(byEmail.ok, true);
+  if (byEmail.ok) {
+    assert.equal(byEmail.data.ownerId, null);
+    assert.equal(byEmail.data.ownerEmail, 'owner@restaurant.co.zw');
+  }
+
+  const badEmail = validateCreateWorkspace({
+    ownerEmail: 'not-an-email',
+    name: 'Garden Cafe',
+    slug: 'garden-cafe',
+  });
+  assert.equal(badEmail.ok, false);
 });
 
 test('validateCreateWorkspace rejects insecure review URL and bad timezone', () => {

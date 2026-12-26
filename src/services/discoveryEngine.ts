@@ -5,7 +5,6 @@ import { queryGenerator, QueryData } from './queryGenerator.js';
 import { scraper } from './scraper.js';
 import { aiService } from './aiService.js';
 import { messageGenerator } from './messageGenerator.js';
-import { dispatchService } from './dispatchService.js';
 import { cleanupDatabase } from './databaseCleanup.js';
 import { contactExtractor } from './contactExtractor.js';
 import { buildContactBundle, hasUsableContactRoute } from './contactIntelligence.js';
@@ -305,13 +304,6 @@ export async function processLeadsForQuery(campaign: any, queryData: QueryData, 
                     await prisma.user.update({ where: { id: user.id }, data: { leadsFoundToday: { increment: 1 } } });
                     user.leadsFoundToday++; 
                     leadsFound++;
-
-                    // Safe, non-blocking auto-dispatch outside of database transactions
-                    if (campaign.discordWebhook) {
-                        dispatchService.dispatchLeadToDiscord(result, campaign).catch(e => {
-                            logger.error({ err: e.message }, `Failed to auto-dispatch lead ${result.id} to Discord`);
-                        });
-                    }
                 }
 
                 // Stealth Delay to prevent detection & Gemini API rate limits (15 RPM free tier)
@@ -416,19 +408,6 @@ export async function triggerEngineCycle() {
             if (!userResults[campaign.userId]) userResults[campaign.userId] = [];
             userResults[campaign.userId]!.push({ campaignName: campaign.name, count: campaignTotal });
             cycleSummary.push({ campaign: campaign.name, count: campaignTotal });
-        }
-
-        // Send summaries only to users without Discord webhook
-        for (const [userId, results] of Object.entries(userResults)) {
-            const hasDiscord = await prisma.campaign.findFirst({
-                where: { userId, NOT: [{ discordWebhook: null }, { discordWebhook: '' }] }
-            });
-            if (!hasDiscord) {
-                await dispatchService.sendUserCycleSummary(userId, results)
-                    .catch(e => logger.error({ err: e.message }, 'Failed to send summary email'));
-            } else {
-                logger.info(`[SUMMARY] Skipping summary email for user ${userId} — Discord webhook active.`);
-            }
         }
 
         await cleanupDatabase();

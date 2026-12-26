@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { requireAdmin } from '@/lib/server/auth';
+import { ensureWorkspaceQrCode } from '@/lib/server/ensureWorkspaceQr';
 import { getFrontendBaseUrl, getPrismaErrorCode, readJsonObject } from '@/lib/server/http';
 import { recommendGapRange } from '@/lib/server/pacingHelpers';
 import { buildPublicOptInUrl } from '@/lib/server/qrHelpers';
@@ -66,13 +67,17 @@ export async function GET(req: NextRequest) {
           })
         );
 
-        const firstQr = qrCodes[0] ?? null;
+        const firstQr = qrCodes[0] ?? (await ensureWorkspaceQrCode(prisma, ws));
         return {
           ...ws,
           whatsappAccounts: accounts,
-          primaryQr: firstQr
-            ? { ...firstQr, publicUrl: buildPublicOptInUrl(baseUrl, firstQr.code) }
-            : null,
+          primaryQr: {
+            id: firstQr.id,
+            code: firstQr.code,
+            label: firstQr.label,
+            perkTitle: firstQr.perkTitle,
+            publicUrl: buildPublicOptInUrl(baseUrl, firstQr.code),
+          },
         };
       })
     );
@@ -100,15 +105,30 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = parsed.data;
-    const owner = await prisma.user.findUnique({ where: { id: body.ownerId }, select: { id: true } });
+    const owner = body.ownerId
+      ? await prisma.user.findUnique({ where: { id: body.ownerId }, select: { id: true } })
+      : body.ownerEmail
+        ? await prisma.user.findFirst({
+            where: { email: { equals: body.ownerEmail, mode: 'insensitive' } },
+            select: { id: true },
+          })
+        : null;
+
     if (!owner) {
-      return NextResponse.json({ error: 'Owner user not found' }, { status: 404 });
+      return NextResponse.json(
+        {
+          error: body.ownerEmail
+            ? `No registered user found with email ${body.ownerEmail}. Provision the account in Supabase Auth and sign in once first.`
+            : 'Owner user not found',
+        },
+        { status: 404 }
+      );
     }
 
     const created = await prisma.$transaction(async (tx) => {
       const ws = await tx.clientWorkspace.create({
         data: {
-          ownerId: body.ownerId,
+          ownerId: owner.id,
           name: body.name,
           slug: body.slug,
           industry: body.industry,
@@ -123,6 +143,8 @@ export async function POST(req: NextRequest) {
           autoDiscoveryEnabled: body.autoDiscoveryEnabled,
         },
       });
+
+      await ensureWorkspaceQrCode(tx, ws);
 
       await tx.auditLog.create({
         data: {

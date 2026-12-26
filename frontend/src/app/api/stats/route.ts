@@ -1,57 +1,90 @@
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
-import { getAuthUser, authError } from '@/lib/api-auth';
+import { requireAuth } from '@/lib/server/auth';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
-  const user = await getAuthUser(req);
-  if (!user) return authError();
+  const auth = await requireAuth(req);
+  if (auth.error) return auth.error;
 
   try {
-    const userId = user.id;
-    const totalBusinesses = await prisma.business.count();
-    const totalLeads = await prisma.lead.count({ where: { campaign: { userId } } });
-    
-    const startOfToday = new Date();
-    startOfToday.setHours(0,0,0,0);
-    const leadsToday = await prisma.lead.count({
-      where: { createdAt: { gte: startOfToday }, campaign: { userId } }
-    });
+    const isAdmin = auth.ctx.role === 'ADMIN';
+    const userId = auth.ctx.id;
+    const workspaceFilter = isAdmin ? {} : { ownerId: userId };
+    const workspaceRelFilter = isAdmin ? {} : { workspace: { ownerId: userId } };
+    const campaignFilter = isAdmin ? {} : { userId };
 
-    const [dbUser, latestCycle] = await Promise.all([
-      prisma.user.findUnique({ where: { id: userId } }),
-      prisma.cycleRun.findFirst({
-        where: { userId },
-        orderBy: { createdAt: 'desc' },
-        include: {
-          campaign: { select: { id: true, name: true, status: true } }
-        }
-      })
-    ]);
-    
-    return NextResponse.json({
-      totalBusinesses,
+    const startOfToday = new Date();
+    startOfToday.setUTCHours(0, 0, 0, 0);
+    const last24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
+
+    const [
+      activeClients,
+      optedInSubscribers,
+      totalVouchers,
+      redeemedVouchers,
+      connectedWhatsAppNumbers,
+      whatsappSentToday,
+      activeCampaigns,
       totalLeads,
       leadsToday,
-      tier: 'ELITE',
-      quota: {
-        used: dbUser?.leadsFoundToday || 0,
-        limit: 99999,
-        credits: 99999
+      latestCycle,
+    ] = await Promise.all([
+      prisma.clientWorkspace.count({ where: { ...workspaceFilter, isActive: true } }),
+      prisma.subscriber.count({
+        where: { ...workspaceRelFilter, consentStatus: 'OPTED_IN' },
+      }),
+      prisma.voucher.count({ where: workspaceRelFilter }),
+      prisma.voucher.count({ where: { ...workspaceRelFilter, status: 'REDEEMED' } }),
+      prisma.whatsAppAccount.count({
+        where: { ...workspaceRelFilter, status: 'CONNECTED' },
+      }),
+      prisma.outboundMessage.count({
+        where: {
+          ...workspaceRelFilter,
+          status: { in: ['SENT', 'DELIVERED', 'READ'] },
+          sentAt: { gte: last24h },
+        },
+      }),
+      prisma.campaign.count({ where: { ...campaignFilter, status: 'ACTIVE' } }),
+      prisma.lead.count({ where: { campaign: campaignFilter } }),
+      prisma.lead.count({
+        where: { createdAt: { gte: startOfToday }, campaign: campaignFilter },
+      }),
+      prisma.cycleRun.findFirst({
+        where: isAdmin ? {} : { userId },
+        orderBy: { createdAt: 'desc' },
+        select: {
+          id: true,
+          status: true,
+          leadsFound: true,
+          maxLeads: true,
+          createdAt: true,
+          campaign: { select: { id: true, name: true, status: true } },
+        },
+      }),
+    ]);
+
+    return NextResponse.json(
+      {
+        viewerRole: auth.ctx.role,
+        activeClients,
+        optedInSubscribers,
+        totalVouchers,
+        redeemedVouchers,
+        connectedWhatsAppNumbers,
+        whatsappSentToday,
+        activeCampaigns,
+        totalLeads,
+        leadsToday,
+        latestCycle,
       },
-      cycles: {
-        remaining: 99999,
-        monthlyLimit: 99999,
-        usedThisPeriod: 0,
-        leadsPerCycle: 50,
-        automationMode: dbUser?.automationMode || 'AUTOMATIC',
-        autoRunFrequency: dbUser?.autoRunFrequency || 'DAILY',
-        currentPeriodStart: dbUser?.currentPeriodStart,
-        currentPeriodEnd: dbUser?.currentPeriodEnd
-      },
-      latestCycle
-    });
-  } catch (error: any) {
-    console.error('API Error:', error);
-    return NextResponse.json({ error: error.message || 'Internal Server Error' }, { status: 500 });
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
+  } catch (error) {
+    console.error('API Error in /api/stats:', error instanceof Error ? error.message : error);
+    return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
   }
 }

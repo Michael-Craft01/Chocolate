@@ -14,7 +14,6 @@ test('parseRuntimeConfig succeeds with minimal development config', () => {
     });
 
     assert.equal(cfg.NODE_ENV, 'development');
-    assert.equal(cfg.PORT, 3005);
     assert.equal(cfg.ENGINE_TRIGGER_SECRET, '');
     assert.equal(cfg.META_GRAPH_API_VERSION, 'v22.0');
     assert.equal(cfg.DISPATCH_CRON_SCHEDULE, '*/2 * * * *');

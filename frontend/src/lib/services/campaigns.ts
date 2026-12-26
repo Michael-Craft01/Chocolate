@@ -13,7 +13,6 @@ export interface CreateCampaignPayload {
   locations: string[];
   outreachTone: "PROFESSIONAL" | "DIRECT" | "FRIENDLY" | "EDUCATIONAL";
   ctaLink?: string;
-  discordWebhook?: string;
   targetCountry: string;
 }
 

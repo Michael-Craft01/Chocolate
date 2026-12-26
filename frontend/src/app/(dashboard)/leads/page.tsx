@@ -432,9 +432,13 @@ export default function LeadsPage() {
     setSendingEmail(true);
     setEmailResult(null);
     try {
-      const result = await authJson<{ emailSent: boolean, status: Lead["status"] }>(`/api/leads/${id}/dispatch`, {
+      const result = await authJson<{
+        whatsappQueued?: boolean;
+        whatsappQueueError?: string | null;
+        status: Lead["status"];
+      }>(`/api/leads/${id}/dispatch`, {
         method: "POST",
-        body: JSON.stringify({ customMessage: editedMessage })
+        body: JSON.stringify({ customMessage: editedMessage, queueWhatsApp: true }),
       });
       setLeads(prev => {
         const updated = prev.map(l => l.id === id ? { ...l, status: result.status } : l);
@@ -463,7 +467,14 @@ export default function LeadsPage() {
         }
         return updated;
       });
-      setEmailResult(result.emailSent ? 'sent' : 'failed');
+      if (result.whatsappQueued) {
+        setEmailResult('sent');
+      } else {
+        setEmailResult('failed');
+        if (result.whatsappQueueError) {
+          alert(result.whatsappQueueError);
+        }
+      }
       setTimeout(() => setEmailResult(null), 3000);
     } catch {
       setEmailResult('failed');
@@ -1379,8 +1390,8 @@ export default function LeadsPage() {
                           </a>
                         )}
 
-                        {/* Send Email via Resend */}
-                        {activeLead.business.email && (
+                        {/* Queue WhatsApp Cloud API */}
+                        {activeLead.business.phone && (
                           <button
                             onClick={() => handleEmailDispatch(activeLead.id)}
                             disabled={sendingEmail}
@@ -1393,14 +1404,13 @@ export default function LeadsPage() {
                             }`}
                           >
                             {sendingEmail ? (
-                              <><RefreshCw className="h-3.5 w-3.5 animate-spin" /> Sending...</>
+                              <><RefreshCw className="h-3.5 w-3.5 animate-spin" /> Queueing...</>
                             ) : emailResult === 'sent' ? (
-                              <><Check className="h-3.5 w-3.5" /> Email Sent!</>
+                              <><Check className="h-3.5 w-3.5" /> Queued in WhatsApp!</>
                             ) : emailResult === 'failed' ? (
-                              <><Mail className="h-3.5 w-3.5" /> Send Failed</>  
+                              <><MessageSquare className="h-3.5 w-3.5" /> Queue Failed</>
                             ) : (
-                              <><Send className="h-3.5 w-3.5" /> Send Email
-                              <span className="px-1 py-0.5 rounded text-[9px] font-bold bg-primary/20">via Resend</span></>
+                              <><Send className="h-3.5 w-3.5" /> Queue WhatsApp</>
                             )}
                           </button>
                         )}

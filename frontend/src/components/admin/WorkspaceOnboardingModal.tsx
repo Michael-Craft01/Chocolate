@@ -31,7 +31,7 @@ export function WorkspaceOnboardingModal({
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
   const [slugTouched, setSlugTouched] = useState(false);
-  const [ownerId, setOwnerId] = useState(defaultOwnerId);
+  const [ownerInput, setOwnerInput] = useState(defaultOwnerEmail || defaultOwnerId);
   const [industry, setIndustry] = useState("RESTAURANT");
   const [timezone, setTimezone] = useState("Africa/Harare");
   const [countryCode, setCountryCode] = useState("ZW");
@@ -45,14 +45,14 @@ export function WorkspaceOnboardingModal({
 
   useEffect(() => {
     if (!open) return;
-    setOwnerId((prev) => prev || defaultOwnerId);
+    setOwnerInput((prev) => prev || defaultOwnerEmail || defaultOwnerId);
     setError(null);
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, defaultOwnerId, onClose]);
+  }, [open, defaultOwnerEmail, defaultOwnerId, onClose]);
 
   if (!open) return null;
 
@@ -61,10 +61,15 @@ export function WorkspaceOnboardingModal({
     setSubmitting(true);
     setError(null);
     try {
+      const trimmedOwner = ownerInput.trim();
+      const ownerPayload = trimmedOwner.includes("@")
+        ? { ownerEmail: trimmedOwner.toLowerCase() }
+        : { ownerId: trimmedOwner };
+
       await sameOriginJson("/api/admin/workspaces", {
         method: "POST",
         body: JSON.stringify({
-          ownerId: ownerId.trim(),
+          ...ownerPayload,
           name: name.trim(),
           slug: slug.trim().toLowerCase(),
           industry: industry.trim() || "RESTAURANT",
@@ -164,13 +169,14 @@ export function WorkspaceOnboardingModal({
 
           <label className="space-y-1 block">
             <span className="text-xs font-medium text-muted-foreground block">
-              Owner User ID {defaultOwnerEmail ? `(default: ${defaultOwnerEmail})` : ""}
+              Owner Email or User ID
             </span>
             <input
               type="text"
               required
-              value={ownerId}
-              onChange={(e) => setOwnerId(e.target.value)}
+              value={ownerInput}
+              onChange={(e) => setOwnerInput(e.target.value)}
+              placeholder="owner@restaurant.com or Supabase User ID"
               className="w-full h-9 rounded-md border border-input bg-background px-3 text-xs font-mono"
             />
           </label>

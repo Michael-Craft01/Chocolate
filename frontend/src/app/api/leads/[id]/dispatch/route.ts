@@ -2,13 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getAuthUser, authError } from '@/lib/api-auth';
 import { normalizePhoneToE164, PhoneValidationError } from '@/lib/server/phone';
-import { Resend } from 'resend';
 import { LeadStatus } from '@prisma/client';
 
 export const dynamic = 'force-dynamic';
-
-const resend = new Resend(process.env.RESEND_API_KEY || 're_dummy_build_key');
-const FROM_EMAIL = process.env.RESEND_FROM_EMAIL || 'onboarding@resend.dev';
 
 function escapeHtml(value: string) {
   return value
@@ -20,17 +16,17 @@ function escapeHtml(value: string) {
 }
 
 function cleanOutreachMessage(text: string) {
-  let cleaned = (text || "")
-    .replace(/<thought>[\s\S]*?<\/thought>/gi, "")
-    .replace(/<thinking>[\s\S]*?<\/thinking>/gi, "")
-    .replace(/```[\w-]*\n?/g, "")
-    .replace(/<\/?email>/gi, "")
-    .replace(/\*\*(Opening|The Hook\/Pain Point|The Solution|Call to Action|CTA|Subject):\*\*:?/gi, "")
-    .replace(/^\s*[-*]\s+\*\*[^*\n]+:\*\*\s*/gm, "")
-    .replace(/^\s*[-*]\s*(Opening|The Hook\/Pain Point|The Solution|Call to Action|CTA|Subject):\s*/gim, "")
-    .replace(/^\s*`+\s*/gm, "")
-    .replace(/\s*`+\s*$/gm, "")
-    .replace(/\n{3,}/g, "\n\n")
+  let cleaned = (text || '')
+    .replace(/<thought>[\s\S]*?<\/thought>/gi, '')
+    .replace(/<thinking>[\s\S]*?<\/thinking>/gi, '')
+    .replace(/```[\w-]*\n?/g, '')
+    .replace(/<\/?email>/gi, '')
+    .replace(/\*\*(Opening|The Hook\/Pain Point|The Solution|Call to Action|CTA|Subject):\*\*:?/gi, '')
+    .replace(/^\s*[-*]\s+\*\*[^*\n]+:\*\*\s*/gm, '')
+    .replace(/^\s*[-*]\s*(Opening|The Hook\/Pain Point|The Solution|Call to Action|CTA|Subject):\s*/gim, '')
+    .replace(/^\s*`+\s*/gm, '')
+    .replace(/\s*`+\s*$/gm, '')
+    .replace(/\n{3,}/g, '\n\n')
     .trim();
 
   const firstGreeting = cleaned.search(/\b(hi|hello|good day|hey|greetings)\b/i);
@@ -51,7 +47,16 @@ export async function POST(
     const body = await req.json().catch(() => ({}));
     const lead = await prisma.lead.findUnique({
       where: { id },
-      include: { business: true, campaign: { include: { workspace: { select: { id: true, countryCode: true, isActive: true } } } } }
+      include: {
+        business: true,
+        campaign: {
+          include: {
+            workspace: {
+              select: { id: true, countryCode: true, isActive: true },
+            },
+          },
+        },
+      },
     });
 
     if (!lead || lead.campaign.userId !== user.id) {
@@ -60,14 +65,12 @@ export async function POST(
 
     const business = lead.business;
     const outreachMessage = cleanOutreachMessage(body.customMessage || lead.suggestedMessage);
-    const escapedMessage = escapeHtml(outreachMessage).replace(/\n/g, '<br>');
     const escapedBusinessName = escapeHtml(business.name || 'there');
-    let emailSent = false;
     let whatsappQueued = false;
     let whatsappQueueId: string | null = null;
     let whatsappQueueError: string | null = null;
 
-    // 0. Optional: Queue into Meta WhatsApp Cloud API spaced dispatch engine
+    // 1. Optional: Queue into Meta WhatsApp Cloud API spaced dispatch engine
     if (body.queueWhatsApp === true) {
       const workspace = lead.campaign.workspace;
       if (!workspace || !workspace.isActive) {
@@ -76,7 +79,10 @@ export async function POST(
         whatsappQueueError = 'Lead does not have a phone number.';
       } else {
         try {
-          const recipientPhoneE164 = normalizePhoneToE164(business.phone, workspace.countryCode || 'ZW');
+          const recipientPhoneE164 = normalizePhoneToE164(
+            business.phone,
+            workspace.countryCode || 'ZW'
+          );
 
           const suppressed = await prisma.suppressionEntry.findFirst({
             where: {
@@ -89,7 +95,8 @@ export async function POST(
           if (suppressed) {
             whatsappQueueError = `Recipient is suppressed (${suppressed.reason}).`;
           } else {
-            const requestedAccountId = typeof body.whatsappAccountId === 'string' ? body.whatsappAccountId.trim() : '';
+            const requestedAccountId =
+              typeof body.whatsappAccountId === 'string' ? body.whatsappAccountId.trim() : '';
             const account = requestedAccountId
               ? await prisma.whatsAppAccount.findFirst({
                   where: { id: requestedAccountId, workspaceId: workspace.id, status: 'CONNECTED' },
@@ -101,9 +108,11 @@ export async function POST(
                 });
 
             if (!account) {
-              whatsappQueueError = 'No CONNECTED WhatsApp OUTREACH_B2B account configured for this workspace.';
+              whatsappQueueError =
+                'No CONNECTED WhatsApp OUTREACH_B2B account configured for this workspace.';
             } else {
-              const requestedTemplateId = typeof body.templateId === 'string' ? body.templateId.trim() : '';
+              const requestedTemplateId =
+                typeof body.templateId === 'string' ? body.templateId.trim() : '';
               const template = requestedTemplateId
                 ? await prisma.messageTemplate.findFirst({
                     where: {
@@ -125,7 +134,8 @@ export async function POST(
                   });
 
               if (!template) {
-                whatsappQueueError = 'No APPROVED Meta message template synced for this WhatsApp account.';
+                whatsappQueueError =
+                  'No APPROVED Meta message template synced for this WhatsApp account.';
               } else {
                 const bodyVariables = Array.isArray(body.bodyVariables)
                   ? body.bodyVariables.slice(0, 10).map((v: unknown) => String(v ?? '').slice(0, 500))
@@ -167,37 +177,7 @@ export async function POST(
       }
     }
 
-    // 1. Send Email to Lead if email exists
-    if (business.email && process.env.RESEND_API_KEY) {
-      try {
-        await resend.emails.send({
-          from: FROM_EMAIL,
-          to: business.email,
-          subject: `Business Intelligence Report: ${business.name}`,
-          html: `
-            <div style="font-family: sans-serif; background-color: #ffffff; color: #050505; max-width: 600px; margin: 0 auto; border: 1px solid #e5e7eb; border-radius: 2px;">
-              <div style="background-color: #050505; padding: 20px; text-align: left; border-bottom: 2px solid #3b82f6;">
-                <span style="color: #ffffff; font-size: 14px; font-weight: 900; letter-spacing: 0.2em; text-transform: uppercase;">HyprLead</span>
-              </div>
-              <div style="padding: 40px;">
-                <h2 style="font-size: 18px; font-weight: 900; color: #050505; text-transform: uppercase; letter-spacing: -0.02em; margin-bottom: 24px;">Growth Intelligence</h2>
-                <div style="font-size: 15px; line-height: 1.6; color: #4b5563; margin-bottom: 32px;">
-                  ${escapedMessage}
-                </div>
-                <div style="border-top: 1px solid #f3f4f6; padding-top: 24px; font-size: 11px; color: #9ca3af; text-transform: uppercase; letter-spacing: 0.1em;">
-                  Generated by HyprLead Autonomous Engine
-                </div>
-              </div>
-            </div>
-          `
-        });
-        emailSent = true;
-      } catch (e: any) {
-        console.error('Failed to send lead email:', e.message);
-      }
-    }
-
-    // 2. Generate Manual Outreach Links
+    // 2. Manual outreach links (click-to-WhatsApp, mailto draft link, website contact page)
     let whatsappUrl = null;
     let mailtoUrl = null;
     let contactUrl = null;
@@ -210,28 +190,35 @@ export async function POST(
     }
 
     if (business.email) {
-      const subject = encodeURIComponent(`Intelligence Report: ${business.name}`);
-      const body = encodeURIComponent(outreachMessage);
-      mailtoUrl = `mailto:${business.email}?subject=${subject}&body=${body}`;
+      const subject = encodeURIComponent(`Quick idea for ${business.name}`);
+      const mailBody = encodeURIComponent(outreachMessage);
+      mailtoUrl = `mailto:${business.email}?subject=${subject}&body=${mailBody}`;
     }
 
-    const contactPages = Array.isArray(business.contactPages) ? business.contactPages.filter(Boolean) : [];
-    const socialProfiles = Array.isArray(business.socialProfiles) ? business.socialProfiles.filter(Boolean) : [];
+    const contactPages = Array.isArray(business.contactPages)
+      ? business.contactPages.filter(Boolean)
+      : [];
+    const socialProfiles = Array.isArray(business.socialProfiles)
+      ? business.socialProfiles.filter(Boolean)
+      : [];
     contactUrl = contactPages[0] || socialProfiles[0] || null;
 
-    const hasDirectDispatch = emailSent || Boolean(body.markContacted);
+    const hasDirectDispatch = Boolean(whatsappQueued || body.markContacted);
     const hasOpenedRoute = Boolean(whatsappUrl || mailtoUrl || contactUrl);
-    const status = hasDirectDispatch ? LeadStatus.CONTACTED : hasOpenedRoute ? LeadStatus.CONTACT_ROUTE_OPENED : lead.status;
+    const status = hasDirectDispatch
+      ? LeadStatus.CONTACTED
+      : hasOpenedRoute
+        ? LeadStatus.CONTACT_ROUTE_OPENED
+        : lead.status;
     const dispatchedAt = hasDirectDispatch ? new Date() : lead.dispatchedAt;
 
-    // 3. Track the strongest action we can honestly prove.
     await prisma.lead.update({
       where: { id },
-      data: { status, dispatchedAt }
+      data: { status, dispatchedAt },
     });
 
     return NextResponse.json({
-      emailSent,
+      emailSent: false,
       whatsappQueued,
       whatsappQueueId,
       whatsappQueueError,

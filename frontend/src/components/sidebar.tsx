@@ -3,7 +3,17 @@
 import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
 import {
-  Home, Shield, Compass, Settings, SlidersHorizontal, LogOut, Sun, Moon, Menu, X
+  Home,
+  Store,
+  Compass,
+  Shield,
+  Settings,
+  SlidersHorizontal,
+  LogOut,
+  Sun,
+  Moon,
+  Menu,
+  X,
 } from "lucide-react";
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
@@ -15,11 +25,17 @@ function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-const baseNavItems = [
-  { name: "Dashboard", href: "/dashboard", icon: Home },
+const adminNavItems = [
+  { name: "Overview", href: "/dashboard", icon: Home },
+  { name: "Clients", href: "/clients", icon: Store },
   { name: "Campaigns", href: "/campaigns", icon: Compass },
   { name: "Leads", href: "/leads", icon: Shield },
   { name: "Settings", href: "/settings", icon: Settings },
+  { name: "Operations", href: "/admin", icon: SlidersHorizontal },
+];
+
+const clientNavItems = [
+  { name: "My Venue", href: "/clients", icon: Store },
 ];
 
 export function Sidebar() {
@@ -29,7 +45,7 @@ export function Sidebar() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [theme, setTheme] = useState<"dark" | "light">("light");
   const [userEmail, setUserEmail] = useState<string | null>(null);
-  const [isAdmin, setIsAdmin] = useState(false);
+  const [userRole, setUserRole] = useState<string>("CLIENT");
 
   useEffect(() => {
     const activeTheme = document.documentElement.classList.contains("dark") ? "dark" : "light";
@@ -42,7 +58,7 @@ export function Sidebar() {
       .then((me) => {
         if (!active) return;
         setUserEmail(me.email ?? null);
-        setIsAdmin(me.role === "ADMIN");
+        if (me.role) setUserRole(me.role);
       })
       .catch(() => {
         // Fallback to Supabase auth email only; never grant admin client-side without DB role.
@@ -57,9 +73,9 @@ export function Sidebar() {
     };
   }, [supabase]);
 
-  const navItems = isAdmin
-    ? [...baseNavItems, { name: "Admin", href: "/admin", icon: SlidersHorizontal }]
-    : baseNavItems;
+  const isAdmin = userRole === "ADMIN";
+  const navItems = isAdmin ? adminNavItems : clientNavItems;
+  const homeHref = isAdmin ? "/dashboard" : "/clients";
 
   const toggleTheme = () => {
     const nextTheme = theme === "dark" ? "light" : "dark";
@@ -75,7 +91,7 @@ export function Sidebar() {
   const handleSignOut = async () => {
     try {
       await supabase.auth.signOut();
-      router.push("/");
+      router.replace("/login");
       router.refresh();
     } catch (err) {
       console.error("Sign out failed:", err);
@@ -86,18 +102,21 @@ export function Sidebar() {
     <>
       {/* Mobile Top Bar */}
       <div className="lg:hidden fixed top-0 left-0 right-0 h-14 border-b border-border bg-background/95 backdrop-blur px-4 flex items-center justify-between z-40">
-        <Link href="/dashboard" className="font-semibold text-sm tracking-tight text-foreground">
+        <Link href={homeHref} className="font-semibold text-sm tracking-tight text-foreground">
           HyprLead
         </Link>
         <div className="flex items-center gap-2">
           <button
+            type="button"
             onClick={toggleTheme}
             className="h-8 w-8 rounded-md border border-border flex items-center justify-center text-foreground hover:bg-accent transition-colors"
             title="Toggle theme"
+            aria-label="Toggle theme"
           >
             {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
           </button>
           <button
+            type="button"
             onClick={() => setMobileOpen(!mobileOpen)}
             className="p-1.5 rounded-md hover:bg-accent text-foreground transition-colors"
             aria-label="Toggle Navigation"
@@ -109,22 +128,32 @@ export function Sidebar() {
 
       {/* Mobile Drawer */}
       {mobileOpen && (
-        <div className="lg:hidden fixed inset-0 z-50 bg-background/80 backdrop-blur-sm" onClick={() => setMobileOpen(false)}>
-          <div 
+        <div
+          className="lg:hidden fixed inset-0 z-50 bg-background/80 backdrop-blur-sm"
+          onClick={() => setMobileOpen(false)}
+        >
+          <div
             className="fixed inset-y-0 left-0 w-64 bg-background border-r border-border p-6 flex flex-col justify-between shadow-lg"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="space-y-6">
               <div className="flex items-center justify-between">
                 <span className="font-semibold text-sm tracking-tight text-foreground">HyprLead</span>
-                <button onClick={() => setMobileOpen(false)} className="p-1 text-muted-foreground hover:text-foreground">
+                <button
+                  type="button"
+                  onClick={() => setMobileOpen(false)}
+                  className="p-1 text-muted-foreground hover:text-foreground"
+                  aria-label="Close navigation"
+                >
                   <X className="h-5 w-5" />
                 </button>
               </div>
 
               <nav className="space-y-1">
                 {navItems.map((item) => {
-                  const isActive = pathname === item.href || (item.href !== "/dashboard" && pathname.startsWith(item.href));
+                  const isActive =
+                    pathname === item.href ||
+                    (item.href !== "/dashboard" && pathname.startsWith(item.href));
                   const Icon = item.icon;
                   return (
                     <Link
@@ -133,8 +162,8 @@ export function Sidebar() {
                       onClick={() => setMobileOpen(false)}
                       className={cn(
                         "flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-md transition-colors",
-                        isActive 
-                          ? "btn-brand font-semibold" 
+                        isActive
+                          ? "btn-brand font-semibold"
                           : "text-muted-foreground hover:bg-accent hover:text-foreground"
                       )}
                     >
@@ -147,7 +176,18 @@ export function Sidebar() {
             </div>
 
             <div className="space-y-2 border-t border-border pt-4">
+              {userEmail && (
+                <div className="rounded-md border border-border/70 bg-card/60 px-3 py-2">
+                  <p className="text-[11px] text-muted-foreground truncate" title={userEmail}>
+                    {userEmail}
+                  </p>
+                  <p className="text-[10px] font-medium text-foreground mt-0.5">
+                    {isAdmin ? "Administrator" : "Client"}
+                  </p>
+                </div>
+              )}
               <button
+                type="button"
                 onClick={handleSignOut}
                 className="flex items-center gap-3 px-3 py-2 text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-accent rounded-md w-full transition-colors"
               >
@@ -163,14 +203,19 @@ export function Sidebar() {
       <aside className="hidden lg:flex w-64 flex-col border-r border-border bg-sidebar shrink-0 h-screen sticky top-0 justify-between p-4 selection:bg-primary/20">
         <div className="space-y-6">
           <div className="px-3 py-2">
-            <Link href="/dashboard" className="flex items-center gap-2">
+            <Link href={homeHref} className="block">
               <span className="font-bold text-base tracking-tight text-foreground">HyprLead</span>
+              <span className="block text-[10px] uppercase tracking-[0.16em] text-muted-foreground mt-0.5">
+                CreatVate Solutions
+              </span>
             </Link>
           </div>
 
           <nav className="space-y-1">
             {navItems.map((item) => {
-              const isActive = pathname === item.href || (item.href !== "/dashboard" && pathname.startsWith(item.href));
+              const isActive =
+                pathname === item.href ||
+                (item.href !== "/dashboard" && pathname.startsWith(item.href));
               const Icon = item.icon;
 
               return (
@@ -179,8 +224,8 @@ export function Sidebar() {
                   href={item.href}
                   className={cn(
                     "flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-md transition-colors",
-                    isActive 
-                      ? "btn-brand font-semibold" 
+                    isActive
+                      ? "btn-brand font-semibold"
                       : "text-muted-foreground hover:bg-accent hover:text-foreground"
                   )}
                 >
@@ -198,23 +243,26 @@ export function Sidebar() {
               <p className="text-[11px] text-muted-foreground truncate" title={userEmail}>
                 {userEmail}
               </p>
-              {isAdmin && (
-                <p className="text-[10px] font-medium text-foreground mt-0.5">Administrator</p>
-              )}
+              <p className="text-[10px] font-medium text-foreground mt-0.5">
+                {isAdmin ? "Administrator" : "Client"}
+              </p>
             </div>
           )}
           <div className="flex items-center justify-between px-3 py-1">
             <span className="text-xs text-muted-foreground font-medium">Theme</span>
             <button
+              type="button"
               onClick={toggleTheme}
               className="h-8 w-8 rounded-md border border-border flex items-center justify-center text-foreground hover:bg-accent transition-colors cursor-pointer"
               title={theme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
+              aria-label="Toggle theme"
             >
               {theme === "dark" ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
             </button>
           </div>
 
           <button
+            type="button"
             onClick={handleSignOut}
             className="flex items-center gap-3 px-3 py-2 text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-accent rounded-md w-full transition-colors cursor-pointer"
           >

@@ -1,13 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { requireAuth } from '@/lib/server/auth';
+import { getFrontendBaseUrl } from '@/lib/server/http';
+import { buildPublicOptInUrl } from '@/lib/server/qrHelpers';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 /**
- * Returns client workspaces accessible to the authenticated user (owned workspaces
- * for CLIENT, all active workspaces for ADMIN) along with opted-in VIP Club counts.
+ * Returns client workspaces accessible to the authenticated user.
+ * - ADMIN: all workspaces (active and paused)
+ * - CLIENT: strictly their owned active workspaces
  */
 export async function GET(req: NextRequest) {
   const auth = await requireAuth(req);
@@ -17,30 +20,77 @@ export async function GET(req: NextRequest) {
     const workspaces = await prisma.clientWorkspace.findMany({
       where:
         auth.ctx.role === 'ADMIN'
-          ? { isActive: true }
+          ? {}
           : { ownerId: auth.ctx.id, isActive: true },
-      orderBy: { name: 'asc' },
+      orderBy: [{ isActive: 'desc' }, { name: 'asc' }],
       select: {
         id: true,
         name: true,
         slug: true,
+        industry: true,
+        timezone: true,
+        countryCode: true,
+        isActive: true,
+        monthlyB2bTarget: true,
+        dailyLeadLimit: true,
+        leadsPerCycle: true,
+        autoDiscoveryEnabled: true,
+        owner: { select: { id: true, email: true } },
+        qrCodes: {
+          where: { isActive: true },
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+          select: { id: true, code: true, label: true, perkTitle: true },
+        },
+        whatsappAccounts: {
+          where: { status: 'CONNECTED' },
+          select: { id: true },
+        },
         _count: {
           select: {
-            subscribers: {
-              where: { consentStatus: 'OPTED_IN' },
-            },
+            campaigns: true,
+            qrCodes: true,
+            subscribers: true,
+            vouchers: true,
           },
         },
       },
     });
 
+    const optedInCounts = await Promise.all(
+      workspaces.map((ws) =>
+        prisma.subscriber.count({
+          where: { workspaceId: ws.id, consentStatus: 'OPTED_IN' },
+        })
+      )
+    );
+
+    const baseUrl = getFrontendBaseUrl(req);
     return NextResponse.json(
-      workspaces.map((ws) => ({
-        id: ws.id,
-        name: ws.name,
-        slug: ws.slug,
-        optedInSubscriberCount: ws._count.subscribers,
-      })),
+      workspaces.map((ws, idx) => {
+        const firstQr = ws.qrCodes[0] ?? null;
+        return {
+          id: ws.id,
+          name: ws.name,
+          slug: ws.slug,
+          industry: ws.industry,
+          timezone: ws.timezone,
+          countryCode: ws.countryCode,
+          isActive: ws.isActive,
+          monthlyB2bTarget: ws.monthlyB2bTarget,
+          dailyLeadLimit: ws.dailyLeadLimit,
+          leadsPerCycle: ws.leadsPerCycle,
+          autoDiscoveryEnabled: ws.autoDiscoveryEnabled,
+          owner: ws.owner,
+          primaryQr: firstQr
+            ? { ...firstQr, publicUrl: buildPublicOptInUrl(baseUrl, firstQr.code) }
+            : null,
+          connectedWhatsAppCount: ws.whatsappAccounts.length,
+          optedInSubscriberCount: optedInCounts[idx] ?? 0,
+          _count: ws._count,
+          viewerRole: auth.ctx.role,
+        };
+      }),
       { headers: { 'Cache-Control': 'no-store' } }
     );
   } catch (err) {

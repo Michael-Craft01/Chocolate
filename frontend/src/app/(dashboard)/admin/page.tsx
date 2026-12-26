@@ -7,9 +7,11 @@ import { ApiRequestError, sameOriginJson } from "@/lib/api";
 import { WorkspaceOnboardingModal } from "@/components/admin/WorkspaceOnboardingModal";
 import { ConnectWhatsAppModal } from "@/components/admin/ConnectWhatsAppModal";
 import { TestSendModal } from "@/components/admin/TestSendModal";
-import { QrCardsModal } from "@/components/admin/QrCardsModal";
-import { QrCodeGraphic, downloadQrPng } from "@/components/admin/QrCodeGraphic";
-import { VenueMicrositeModal } from "@/components/admin/VenueMicrositeModal";
+import { QrCodeGraphic, downloadQrPng, downloadQrSvg } from "@/components/admin/QrCodeGraphic";
+import {
+  VenueMicrositeModal,
+  type VenueMicrositeTab,
+} from "@/components/admin/VenueMicrositeModal";
 import type {
   AdminHealth,
   CurrentUserInfo,
@@ -50,9 +52,14 @@ export default function AdminPanelPage() {
     workspaceId: string;
     account: WhatsAppAccountRow;
   } | null>(null);
-  const [qrWorkspace, setQrWorkspace] = useState<WorkspaceRow | null>(null);
-  const [micrositeWorkspace, setMicrositeWorkspace] = useState<WorkspaceRow | null>(null);
-  const [downloadingQrId, setDownloadingQrId] = useState<string | null>(null);
+  const [micrositeTarget, setMicrositeTarget] = useState<{
+    workspace: WorkspaceRow;
+    initialTab: VenueMicrositeTab;
+  } | null>(null);
+  const [downloadingQr, setDownloadingQr] = useState<{
+    id: string;
+    format: "png" | "svg";
+  } | null>(null);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -225,9 +232,9 @@ export default function AdminPanelPage() {
     <div className="space-y-8 font-sans">
       <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-5">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-foreground">Admin Controls</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-foreground">Operations</h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Workspaces, WhatsApp pacing &amp; NFC cards.
+            Dispatch queue health, WhatsApp pacing &amp; global client limits.
           </p>
         </div>
 
@@ -445,19 +452,20 @@ export default function AdminPanelPage() {
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
+                      <Link
+                        href={`/clients/${ws.id}`}
+                        className={`h-8 px-3 rounded-md border border-border bg-background hover:bg-accent text-xs font-medium inline-flex items-center ${FOCUS_RING}`}
+                      >
+                        Open Client Hub
+                      </Link>
                       <button
                         type="button"
-                        onClick={() => setMicrositeWorkspace(ws)}
+                        onClick={() =>
+                          setMicrositeTarget({ workspace: ws, initialTab: "profile" })
+                        }
                         className={`h-8 px-3 rounded-md border border-border bg-background hover:bg-accent text-xs font-medium cursor-pointer ${FOCUS_RING}`}
                       >
                         Venue Microsite
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setQrWorkspace(ws)}
-                        className={`h-8 px-3 rounded-md border border-border bg-background hover:bg-accent text-xs font-medium cursor-pointer ${FOCUS_RING}`}
-                      >
-                        NFC / QR Cards
                       </button>
                       <button
                         type="button"
@@ -548,13 +556,11 @@ export default function AdminPanelPage() {
                             <QrCodeGraphic
                               value={ws.primaryQr.publicUrl}
                               size={136}
-                              alt={`QR code for ${ws.name} ${ws.primaryQr.label}`}
+                              alt={`QR code for ${ws.name}`}
                             />
                           </div>
                           <div className="min-w-0 w-full">
-                            <p className="font-semibold text-foreground truncate">
-                              {ws.primaryQr.label}
-                            </p>
+                            <p className="font-semibold text-foreground truncate">{ws.name}</p>
                             <p className="text-[11px] text-muted-foreground truncate">
                               {ws.primaryQr.perkTitle}
                             </p>
@@ -564,48 +570,78 @@ export default function AdminPanelPage() {
                               href={`/c/${encodeURIComponent(ws.primaryQr.code)}`}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className={`h-7 rounded border border-border bg-background hover:bg-accent inline-flex items-center justify-center text-[11px] font-medium ${FOCUS_RING}`}
+                              className={`col-span-2 h-7 rounded border border-border bg-background hover:bg-accent inline-flex items-center justify-center text-[11px] font-medium ${FOCUS_RING}`}
                             >
                               Test Live
                             </a>
                             <button
                               type="button"
-                              disabled={downloadingQrId === ws.primaryQr.id}
+                              disabled={downloadingQr?.id === ws.primaryQr.id}
                               onClick={async () => {
                                 const qr = ws.primaryQr;
                                 if (!qr) return;
-                                setDownloadingQrId(qr.id);
+                                setDownloadingQr({ id: qr.id, format: "png" });
                                 setError(null);
                                 try {
                                   await downloadQrPng(qr.publicUrl, `${ws.slug}-${qr.code}`);
                                 } catch {
                                   setError("Could not download QR PNG.");
                                 } finally {
-                                  setDownloadingQrId(null);
+                                  setDownloadingQr(null);
                                 }
                               }}
                               className={`h-7 rounded border border-border bg-background hover:bg-accent text-[11px] font-medium disabled:opacity-50 cursor-pointer ${FOCUS_RING}`}
                             >
-                              {downloadingQrId === ws.primaryQr.id ? "Exporting..." : "Download PNG"}
+                              {downloadingQr?.id === ws.primaryQr.id &&
+                              downloadingQr.format === "png"
+                                ? "PNG..."
+                                : "PNG"}
                             </button>
                             <button
                               type="button"
-                              onClick={() => setQrWorkspace(ws)}
+                              disabled={downloadingQr?.id === ws.primaryQr.id}
+                              onClick={async () => {
+                                const qr = ws.primaryQr;
+                                if (!qr) return;
+                                setDownloadingQr({ id: qr.id, format: "svg" });
+                                setError(null);
+                                try {
+                                  await downloadQrSvg(qr.publicUrl, `${ws.slug}-${qr.code}`);
+                                } catch {
+                                  setError("Could not download QR SVG.");
+                                } finally {
+                                  setDownloadingQr(null);
+                                }
+                              }}
+                              className={`h-7 rounded border border-border bg-background hover:bg-accent text-[11px] font-medium disabled:opacity-50 cursor-pointer ${FOCUS_RING}`}
+                            >
+                              {downloadingQr?.id === ws.primaryQr.id &&
+                              downloadingQr.format === "svg"
+                                ? "SVG..."
+                                : "SVG"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setMicrositeTarget({ workspace: ws, initialTab: "vip_qr" })
+                              }
                               className={`btn-brand col-span-2 h-7 rounded text-[11px] font-semibold cursor-pointer ${FOCUS_RING}`}
                             >
-                              Preview &amp; Cards
+                              Preview &amp; QR
                             </button>
                           </div>
                         </div>
                       ) : (
                         <div className="rounded-md border border-dashed border-border bg-background/60 p-4 flex flex-col items-center text-center gap-2.5">
-                          <p className="text-muted-foreground">No NFC/QR card yet</p>
+                          <p className="text-muted-foreground">Preparing uniform QR...</p>
                           <button
                             type="button"
-                            onClick={() => setQrWorkspace(ws)}
+                            onClick={() =>
+                              setMicrositeTarget({ workspace: ws, initialTab: "vip_qr" })
+                            }
                             className={`btn-brand h-8 px-3 rounded-md text-xs font-semibold cursor-pointer ${FOCUS_RING}`}
                           >
-                            Create QR Card
+                            Open VIP &amp; QR
                           </button>
                         </div>
                       )}
@@ -872,17 +908,10 @@ export default function AdminPanelPage() {
         }}
       />
 
-      <QrCardsModal
-        workspace={qrWorkspace}
-        onClose={() => setQrWorkspace(null)}
-        onChanged={async () => {
-          await loadData();
-        }}
-      />
-
       <VenueMicrositeModal
-        workspace={micrositeWorkspace}
-        onClose={() => setMicrositeWorkspace(null)}
+        workspace={micrositeTarget?.workspace ?? null}
+        initialTab={micrositeTarget?.initialTab ?? "profile"}
+        onClose={() => setMicrositeTarget(null)}
         onSaved={async (name) => {
           setNotice(`Saved venue microsite for "${name}".`);
           await loadData();

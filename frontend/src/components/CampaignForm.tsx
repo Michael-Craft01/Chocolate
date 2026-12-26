@@ -73,7 +73,6 @@ export function CampaignForm({ initialData, isEdit, campaignId }: CampaignFormPr
         locations: Array.isArray(initialData?.locations) ? initialData.locations.join(", ") : (initialData?.locations || ""), 
         outreachTone: initialData?.outreachTone || "PROFESSIONAL",
         ctaLink: initialData?.ctaLink || "",
-        discordWebhook: initialData?.discordWebhook || "",
         targetCountry: initialData?.targetCountry || "ZW",
         targetMarket: initialData?.targetMarket || "",
         targetBusinessSize: initialData?.targetBusinessSize || "ANY",
@@ -117,7 +116,7 @@ export function CampaignForm({ initialData, isEdit, campaignId }: CampaignFormPr
                     label: "Product Website URL",
                     placeholder: "https://yourproduct.com",
                     type: "text",
-                    helperText: "The landing page URL. This will be injected into email outreach templates as the main call-to-action."
+                    helperText: "The landing page or microsite URL referenced in WhatsApp and outreach messages."
                 },
                 {
                     key: "productDescription",
@@ -192,14 +191,14 @@ export function CampaignForm({ initialData, isEdit, campaignId }: CampaignFormPr
         },
         {
             title: "Sender Identity & Outreach Settings",
-            description: "Synchronize your identity details. These parameters are used to personalize the outreach signatures and webhooks.",
+            description: "Synchronize your sender details used to personalize outreach messages.",
             fields: [
                 {
                     key: "senderName",
                     label: "Sender Name",
                     placeholder: "Your Name",
                     type: "text",
-                    helperText: "The full name of the sender, used in outreach email signatures."
+                    helperText: "The full name of the sender used in outreach messages."
                 },
                 {
                     key: "senderRole",
@@ -226,13 +225,6 @@ export function CampaignForm({ initialData, isEdit, campaignId }: CampaignFormPr
                         { value: "EDUCATIONAL", label: "Educational & Insightful" }
                     ],
                     helperText: "Governs how the AI crafts outreach messages."
-                },
-                {
-                    key: "discordWebhook",
-                    label: "Discord Webhook Integration (Optional)",
-                    placeholder: "https://discord.com/api/webhooks/...",
-                    type: "text",
-                    helperText: "Receive instant alerts in your Discord channel whenever new qualified leads are found."
                 }
             ]
         }
@@ -289,7 +281,6 @@ export function CampaignForm({ initialData, isEdit, campaignId }: CampaignFormPr
                 locations: locations.length ? locations : ["Harare"],
                 outreachTone: campaign.outreachTone,
                 ctaLink: cleanCtaLink || undefined,
-                discordWebhook: campaign.discordWebhook.trim() || undefined,
                 targetCountry: campaign.targetCountry,
                 targetMarket: campaign.targetMarket.trim() || undefined,
                 targetBusinessSize: campaign.targetBusinessSize,
@@ -308,7 +299,18 @@ export function CampaignForm({ initialData, isEdit, campaignId }: CampaignFormPr
             success: isEdit ? 'Campaign Settings Updated.' : 'Campaign Active. AI search started.',
             error: (err: any) => {
                 if (err instanceof ApiRequestError && err.details) {
-                    return `Validation: ${err.details.map(d => `${d.path.join('.')}: ${d.message}`).join(', ')}`;
+                    const summary = err.details
+                        .map((item) => {
+                            if (item && typeof item === 'object' && 'path' in item && 'message' in item) {
+                                const pathVal = Array.isArray((item as { path?: unknown }).path)
+                                    ? (item as { path: unknown[] }).path.join('.')
+                                    : String((item as { path?: unknown }).path ?? '');
+                                return `${pathVal}: ${String((item as { message?: unknown }).message ?? '')}`;
+                            }
+                            return String(item);
+                        })
+                        .join(', ');
+                    return `Validation: ${summary}`;
                 }
                 return err.message || 'Failed to process campaign request.';
             }

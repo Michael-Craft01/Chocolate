@@ -30,30 +30,23 @@ env:
   RUN_ONCE: "true"
   DRY_RUN: ${{ inputs.dry_run || 'false' }}
 
-  # ── Triggered campaign (set from dispatch payload or manual input) ──────────
-  # For repository_dispatch: github.event.client_payload.campaign_id
-  # For workflow_dispatch:   inputs.campaign_id
-  # For schedule:            empty (run all due campaigns)
   CAMPAIGN_ID: ${{ github.event.client_payload.campaign_id || inputs.campaign_id || '' }}
   CYCLE_RUN_ID: ${{ github.event.client_payload.cycle_run_id || '' }}
 
-  # ── Secrets ────────────────────────────────────────────────────────────────
+  # Secrets
   DATABASE_URL: ${{ secrets.DATABASE_URL }}
   DIRECT_URL: ${{ secrets.DIRECT_URL }}
   GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-  RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
-  RESEND_FROM_EMAIL: ${{ secrets.RESEND_FROM_EMAIL }}
-  DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
   SUPABASE_JWT_SECRET: ${{ secrets.SUPABASE_JWT_SECRET }}
   ENGINE_TRIGGER_SECRET: ${{ secrets.ENGINE_TRIGGER_SECRET }}
+  TOKEN_ENCRYPTION_KEY: ${{ secrets.TOKEN_ENCRYPTION_KEY }}
   FRONTEND_URL: ${{ secrets.FRONTEND_URL }}
-  BACKEND_URL: ${{ secrets.BACKEND_URL }}
 
 jobs:
   run-engine:
     name: Lead Engine Sweep
     runs-on: ubuntu-24.04
-    # Elite tier = 180 min/cycle × potential multi-campaign queue → cap at 4h
+    # Cap multi-campaign discovery queue sweeps at 4h
     timeout-minutes: 240
 
     steps:
@@ -63,11 +56,11 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "24"
           cache: "npm"
 
       - name: Install dependencies
-        run: npm ci --include=dev
+        run: npm ci --include=dev --ignore-scripts
 
       - name: Generate Prisma client
         run: npx prisma generate
@@ -86,26 +79,4 @@ jobs:
           echo "Cycle Run ID: ${{ env.CYCLE_RUN_ID || 'none' }}"
 
       - name: Run Lead Engine
-        id: engine
         run: npm start
-        continue-on-error: true
-
-      - name: Notify Discord · Success
-        if: steps.engine.outcome == 'success'
-        run: |
-          TRIGGER="${{ github.event_name }}"
-          CAMPAIGN="${{ env.CAMPAIGN_ID || 'all campaigns' }}"
-          curl -s -H "Content-Type: application/json" \
-            -d "{\"embeds\":[{\"title\":\"✅ Lead Engine · Sweep Complete\",\"description\":\"Trigger: $TRIGGER | Target: $CAMPAIGN\",\"color\":5763719,\"timestamp\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}]}" \
-            "$DISCORD_WEBHOOK" || true
-
-      - name: Notify Discord · Failure
-        if: steps.engine.outcome == 'failure'
-        run: |
-          curl -s -H "Content-Type: application/json" \
-            -d "{\"embeds\":[{\"title\":\"❌ Lead Engine · Sweep Failed\",\"description\":\"[View logs](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }})\",\"color\":15548997,\"timestamp\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}]}" \
-            "$DISCORD_WEBHOOK" || true
-
-      - name: Fail job if engine failed
-        if: steps.engine.outcome == 'failure'
-        run: exit 1

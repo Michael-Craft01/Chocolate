@@ -13,10 +13,8 @@ const optionalUrl = (defaultValue: string) =>
 
 const baseConfigSchema = z.object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-    PORT: optionalPositiveInt(3005, 1, 65535),
 
     GEMINI_API_KEY: z.string().optional().default(''),
-    DISCORD_WEBHOOK: optionalUrl('https://example.com/webhook-placeholder'),
     DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
     DIRECT_URL: z.string().optional(),
     LOG_LEVEL: z.enum(['info', 'debug', 'error', 'warn']).default('info'),
@@ -33,7 +31,7 @@ const baseConfigSchema = z.object({
     GEMINI_MODEL: z.string().min(1).default('gemma-4-26b-a4b-it'),
     FALLBACK_MODEL: z.string().min(1).default('gemma-3-27b-it'),
 
-    // No insecure default secret. Empty string disables /api/engine/trigger (503).
+    // No insecure default secret. Empty string disables internal trigger endpoints (503).
     ENGINE_TRIGGER_SECRET: z.string().optional().default(''),
     MAX_CAMPAIGNS_PER_SWEEP: optionalPositiveInt(50, 1, 500),
 
@@ -48,13 +46,8 @@ const baseConfigSchema = z.object({
     META_WEBHOOK_VERIFY_TOKEN: z.string().optional().default(''),
     META_GRAPH_API_VERSION: z.string().regex(/^v\d+\.\d+$/, 'META_GRAPH_API_VERSION must look like "v22.0"').default('v22.0'),
 
-    // Resend Config
-    RESEND_API_KEY: z.string().optional(),
-    RESEND_FROM_EMAIL: z.string().email().default('onboarding@resend.dev'),
-
-    // UI & API Config
+    // Frontend URL
     FRONTEND_URL: optionalUrl('http://localhost:3000'),
-    BACKEND_URL: optionalUrl('http://localhost:3005'),
 });
 
 export type RuntimeConfig = z.infer<typeof baseConfigSchema>;

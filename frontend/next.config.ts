@@ -3,6 +3,10 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   // Prevent Prisma client from being bundled by webpack (it uses native binaries)
   serverExternalPackages: ["@prisma/client", "prisma"],
+  // Explicit root silences multiple-lockfile warnings in monorepo setups
+  turbopack: {
+    root: process.cwd(),
+  },
 
   async headers() {
     return [

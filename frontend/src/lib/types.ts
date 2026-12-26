@@ -48,7 +48,6 @@ export interface Campaign {
   targetPainPoints: string;
   outreachTone: "PROFESSIONAL" | "DIRECT" | "FRIENDLY" | "EDUCATIONAL";
   ctaLink?: string;
-  discordWebhook?: string;
   targetMarket?: string;
   targetBusinessSize: "SMALL" | "MEDIUM" | "LARGE" | "ANY";
   assignedSources: string[];

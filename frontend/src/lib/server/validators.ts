@@ -57,8 +57,11 @@ function asOptionalIsoDate(v: unknown): { ok: true; value: Date | null | undefin
   return { ok: true, value: d };
 }
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 export interface CreateWorkspaceInput {
-  ownerId: string;
+  ownerId: string | null;
+  ownerEmail: string | null;
   name: string;
   slug: string;
   industry: string;
@@ -74,8 +77,21 @@ export interface CreateWorkspaceInput {
 }
 
 export function validateCreateWorkspace(raw: Record<string, unknown>): ValidationResult<CreateWorkspaceInput> {
-  const ownerId = asTrimmedString(raw.ownerId);
-  if (!ownerId || ownerId.length > 128) return { ok: false, error: 'ownerId is required' };
+  const rawOwnerId = asTrimmedString(raw.ownerId);
+  const rawOwnerEmail = asTrimmedString(raw.ownerEmail);
+
+  const ownerId = rawOwnerId && rawOwnerId.length <= 128 ? rawOwnerId : null;
+  const ownerEmail = rawOwnerEmail ? rawOwnerEmail.toLowerCase() : null;
+
+  if (!ownerId && !ownerEmail) {
+    return { ok: false, error: 'ownerId or ownerEmail is required' };
+  }
+  if (rawOwnerId && rawOwnerId.length > 128) {
+    return { ok: false, error: 'ownerId is too long' };
+  }
+  if (ownerEmail && (ownerEmail.length > 254 || !EMAIL_RE.test(ownerEmail))) {
+    return { ok: false, error: 'ownerEmail must be a valid email address' };
+  }
 
   const name = asTrimmedString(raw.name);
   if (!name || name.length > 120) return { ok: false, error: 'name must be 1-120 characters' };
@@ -118,6 +134,7 @@ export function validateCreateWorkspace(raw: Record<string, unknown>): Validatio
     ok: true,
     data: {
       ownerId,
+      ownerEmail,
       name,
       slug,
       industry,

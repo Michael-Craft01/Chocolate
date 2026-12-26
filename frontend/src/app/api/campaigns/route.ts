@@ -149,7 +149,6 @@ export async function POST(req: NextRequest) {
         targetPainPoints,
         outreachTone,
         ctaLink: asOptionalUrl(body.ctaLink),
-        discordWebhook: asOptionalUrl(body.discordWebhook),
         targetMarket:
           typeof body.targetMarket === 'string' && body.targetMarket.trim()
             ? body.targetMarket.trim().slice(0, 2000)
