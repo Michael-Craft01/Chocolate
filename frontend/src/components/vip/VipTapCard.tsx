@@ -2,7 +2,20 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Calendar, Clock, Download, MapPin, Search, Share2, Tag, UtensilsCrossed } from "lucide-react";
+import {
+  ArrowUpRight,
+  Calendar,
+  Clock,
+  Download,
+  Globe,
+  MapPin,
+  Music2,
+  Phone,
+  Search,
+  Share2,
+  Tag,
+  UtensilsCrossed,
+} from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -119,6 +132,70 @@ function safeTelHref(phone: string | null | undefined): string | null {
   if (!phone || !PHONE_HREF_RE.test(phone.trim())) return null;
   const digits = phone.replace(/[^\d+]/g, "");
   return digits.length >= 6 ? `tel:${digits}` : null;
+}
+
+function extractSocialHandle(
+  platform: "instagram" | "facebook" | "tiktok" | "website" | "phone",
+  rawValue: string | null | undefined
+): string {
+  if (!rawValue) return "";
+  if (platform === "phone") return rawValue.trim();
+  try {
+    const parsed = new URL(rawValue);
+    const segment = parsed.pathname.split("/").filter(Boolean)[0] || "";
+    if (platform === "instagram") {
+      return segment ? `@${segment.replace(/^@/, "")}` : parsed.hostname.replace(/^www\./, "");
+    }
+    if (platform === "tiktok") {
+      return segment ? `@${segment.replace(/^@/, "")}` : parsed.hostname.replace(/^www\./, "");
+    }
+    if (platform === "facebook") {
+      return segment && segment !== "profile.php" ? `@${segment}` : parsed.hostname.replace(/^www\./, "");
+    }
+    return parsed.hostname.replace(/^www\./, "");
+  } catch {
+    return rawValue.trim();
+  }
+}
+
+function renderSocialIcon(platform: "instagram" | "facebook" | "tiktok" | "website" | "phone") {
+  if (platform === "instagram") {
+    return (
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className="h-4 w-4"
+        aria-hidden="true"
+      >
+        <rect width="20" height="20" x="2" y="2" rx="5" ry="5" />
+        <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
+        <line x1="17.5" x2="17.51" y1="6.5" y2="6.5" />
+      </svg>
+    );
+  }
+  if (platform === "facebook") {
+    return (
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className="h-4 w-4"
+        aria-hidden="true"
+      >
+        <path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z" />
+      </svg>
+    );
+  }
+  if (platform === "tiktok") return <Music2 className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />;
+  if (platform === "phone") return <Phone className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />;
+  return <Globe className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />;
 }
 
 function getInitials(name: string): string {
@@ -530,12 +607,52 @@ export function VipTapCard({
   const cardReviewUrl = safeHttpsHref(card.googleReviewUrl);
 
   const socialLinks = [
-    { label: "Instagram", href: safeHttpsHref(socials.instagram), external: true },
-    { label: "Facebook", href: safeHttpsHref(socials.facebook), external: true },
-    { label: "TikTok", href: safeHttpsHref(socials.tiktok), external: true },
-    { label: "Website", href: safeHttpsHref(socials.website), external: true },
-    { label: "Call", href: safeTelHref(socials.phone), external: false },
-  ].filter((link): link is { label: string; href: string; external: boolean } => Boolean(link.href));
+    {
+      platform: "instagram" as const,
+      label: "Instagram",
+      handle: extractSocialHandle("instagram", socials.instagram),
+      href: safeHttpsHref(socials.instagram),
+      external: true,
+    },
+    {
+      platform: "facebook" as const,
+      label: "Facebook",
+      handle: extractSocialHandle("facebook", socials.facebook),
+      href: safeHttpsHref(socials.facebook),
+      external: true,
+    },
+    {
+      platform: "tiktok" as const,
+      label: "TikTok",
+      handle: extractSocialHandle("tiktok", socials.tiktok),
+      href: safeHttpsHref(socials.tiktok),
+      external: true,
+    },
+    {
+      platform: "website" as const,
+      label: "Website",
+      handle: extractSocialHandle("website", socials.website),
+      href: safeHttpsHref(socials.website),
+      external: true,
+    },
+    {
+      platform: "phone" as const,
+      label: "Phone",
+      handle: extractSocialHandle("phone", socials.phone),
+      href: safeTelHref(socials.phone),
+      external: false,
+    },
+  ].filter(
+    (
+      link
+    ): link is {
+      platform: "instagram" | "facebook" | "tiktok" | "website" | "phone";
+      label: string;
+      handle: string;
+      href: string;
+      external: boolean;
+    } => Boolean(link.href)
+  );
 
   // Scope shadcn/ui CSS variables to the venue theme so html.dark from the dashboard never leaks in.
   const rootVars = {
@@ -1453,27 +1570,44 @@ export function VipTapCard({
 
               {socialLinks.length > 0 && (
                 <div className="space-y-2.5 pt-1">
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground px-1">
                     Connect
                   </p>
-                  <div className="flex flex-wrap gap-2">
+                  <div className="flex flex-col gap-2.5">
                     {socialLinks.map((link) => (
-                      <Button
-                        key={link.label}
-                        asChild
-                        variant="outline"
-                        size="sm"
-                        className="h-9 rounded-full px-4 border text-xs font-semibold bg-card shadow-none"
+                      <a
+                        key={link.platform}
+                        href={link.href}
+                        {...(link.external
+                          ? { target: "_blank", rel: "noopener noreferrer" }
+                          : {})}
+                        className="group w-full flex items-center justify-between gap-3.5 rounded-[18px] border px-4 py-3.5 shadow-[0_4px_18px_-12px_rgba(0,0,0,0.10)] transition-all hover:border-foreground/25 active:scale-[0.99]"
+                        style={surfaceCardStyle}
                       >
-                        <a
-                          href={link.href}
-                          {...(link.external
-                            ? { target: "_blank", rel: "noopener noreferrer" }
-                            : {})}
-                        >
-                          {link.label}
-                        </a>
-                      </Button>
+                        <div className="flex items-center gap-3.5 min-w-0">
+                          <div
+                            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border text-foreground transition-colors group-hover:bg-foreground group-hover:text-background"
+                            style={subtleTileStyle}
+                          >
+                            {renderSocialIcon(link.platform)}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-[14px] font-semibold tracking-[-0.015em] leading-tight text-foreground">
+                              {link.label}
+                            </p>
+                            {link.handle && (
+                              <p className="text-xs leading-tight text-muted-foreground truncate pt-0.5">
+                                {link.handle}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                        <ArrowUpRight
+                          className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-foreground"
+                          strokeWidth={1.75}
+                          aria-hidden="true"
+                        />
+                      </a>
                     ))}
                   </div>
                 </div>
