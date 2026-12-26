@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { requireAdmin } from '@/lib/server/auth';
-import { getPrismaErrorCode, readJsonObject } from '@/lib/server/http';
+import { getFrontendBaseUrl, getPrismaErrorCode, readJsonObject } from '@/lib/server/http';
 import { recommendGapRange } from '@/lib/server/pacingHelpers';
+import { buildPublicOptInUrl } from '@/lib/server/qrHelpers';
 import { validateCreateWorkspace } from '@/lib/server/validators';
 import { computeLocalDayStartUtc, redactWhatsAppAccount } from '@/lib/server/whatsappHelpers';
 
@@ -19,15 +20,22 @@ export async function GET(req: NextRequest) {
       include: {
         owner: { select: { id: true, email: true, role: true } },
         whatsappAccounts: { orderBy: { createdAt: 'desc' } },
+        qrCodes: {
+          where: { isActive: true },
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+          select: { id: true, code: true, label: true, perkTitle: true },
+        },
         _count: {
           select: { campaigns: true, qrCodes: true, subscribers: true, vouchers: true },
         },
       },
     });
 
+    const baseUrl = getFrontendBaseUrl(req);
     const now = new Date();
     const enriched = await Promise.all(
-      workspaces.map(async (ws) => {
+      workspaces.map(async ({ qrCodes, ...ws }) => {
         const dayStartUtc = computeLocalDayStartUtc(ws.timezone || 'Africa/Harare', now);
         const accounts = await Promise.all(
           ws.whatsappAccounts.map(async (acc) => {
@@ -58,7 +66,14 @@ export async function GET(req: NextRequest) {
           })
         );
 
-        return { ...ws, whatsappAccounts: accounts };
+        const firstQr = qrCodes[0] ?? null;
+        return {
+          ...ws,
+          whatsappAccounts: accounts,
+          primaryQr: firstQr
+            ? { ...firstQr, publicUrl: buildPublicOptInUrl(baseUrl, firstQr.code) }
+            : null,
+        };
       })
     );
 

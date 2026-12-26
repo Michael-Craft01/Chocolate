@@ -8,6 +8,7 @@ import { WorkspaceOnboardingModal } from "@/components/admin/WorkspaceOnboarding
 import { ConnectWhatsAppModal } from "@/components/admin/ConnectWhatsAppModal";
 import { TestSendModal } from "@/components/admin/TestSendModal";
 import { QrCardsModal } from "@/components/admin/QrCardsModal";
+import { QrCodeGraphic, downloadQrPng } from "@/components/admin/QrCodeGraphic";
 import { VenueMicrositeModal } from "@/components/admin/VenueMicrositeModal";
 import type {
   AdminHealth,
@@ -51,6 +52,7 @@ export default function AdminPanelPage() {
   } | null>(null);
   const [qrWorkspace, setQrWorkspace] = useState<WorkspaceRow | null>(null);
   const [micrositeWorkspace, setMicrositeWorkspace] = useState<WorkspaceRow | null>(null);
+  const [downloadingQrId, setDownloadingQrId] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -475,64 +477,139 @@ export default function AdminPanelPage() {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 md:grid-cols-5 gap-3 text-xs">
-                    <label className="space-y-1">
-                      <span className="text-muted-foreground block">Monthly B2B Target</span>
-                      <input
-                        type="number"
-                        min={0}
-                        max={10000}
-                        value={ws.monthlyB2bTarget}
-                        onChange={(e) =>
-                          patchWorkspaceState(ws.id, { monthlyB2bTarget: Number(e.target.value) })
-                        }
-                        className="w-full h-9 rounded-md border border-input bg-background px-2.5"
-                      />
-                    </label>
-                    <label className="space-y-1">
-                      <span className="text-muted-foreground block">Daily Lead Limit</span>
-                      <input
-                        type="number"
-                        min={0}
-                        max={500}
-                        value={ws.dailyLeadLimit}
-                        onChange={(e) =>
-                          patchWorkspaceState(ws.id, { dailyLeadLimit: Number(e.target.value) })
-                        }
-                        className="w-full h-9 rounded-md border border-input bg-background px-2.5"
-                      />
-                    </label>
-                    <label className="space-y-1">
-                      <span className="text-muted-foreground block">Leads / Cycle</span>
-                      <input
-                        type="number"
-                        min={1}
-                        max={200}
-                        value={ws.leadsPerCycle}
-                        onChange={(e) =>
-                          patchWorkspaceState(ws.id, { leadsPerCycle: Number(e.target.value) })
-                        }
-                        className="w-full h-9 rounded-md border border-input bg-background px-2.5"
-                      />
-                    </label>
-                    <label className="flex items-center gap-2 pt-5 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={ws.isActive}
-                        onChange={(e) => patchWorkspaceState(ws.id, { isActive: e.target.checked })}
-                      />
-                      <span>Workspace Active</span>
-                    </label>
-                    <label className="flex items-center gap-2 pt-5 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={ws.autoDiscoveryEnabled}
-                        onChange={(e) =>
-                          patchWorkspaceState(ws.id, { autoDiscoveryEnabled: e.target.checked })
-                        }
-                      />
-                      <span>Auto Discovery</span>
-                    </label>
+                  <div className="grid grid-cols-1 xl:grid-cols-[1fr_260px] gap-5 items-start">
+                    <div className="grid grid-cols-2 md:grid-cols-5 gap-3 text-xs">
+                      <label className="space-y-1">
+                        <span className="text-muted-foreground block">Monthly B2B Target</span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={10000}
+                          value={ws.monthlyB2bTarget}
+                          onChange={(e) =>
+                            patchWorkspaceState(ws.id, { monthlyB2bTarget: Number(e.target.value) })
+                          }
+                          className="w-full h-9 rounded-md border border-input bg-background px-2.5"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-muted-foreground block">Daily Lead Limit</span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={500}
+                          value={ws.dailyLeadLimit}
+                          onChange={(e) =>
+                            patchWorkspaceState(ws.id, { dailyLeadLimit: Number(e.target.value) })
+                          }
+                          className="w-full h-9 rounded-md border border-input bg-background px-2.5"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-muted-foreground block">Leads / Cycle</span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={200}
+                          value={ws.leadsPerCycle}
+                          onChange={(e) =>
+                            patchWorkspaceState(ws.id, { leadsPerCycle: Number(e.target.value) })
+                          }
+                          className="w-full h-9 rounded-md border border-input bg-background px-2.5"
+                        />
+                      </label>
+                      <label className="flex items-center gap-2 pt-5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={ws.isActive}
+                          onChange={(e) => patchWorkspaceState(ws.id, { isActive: e.target.checked })}
+                        />
+                        <span>Workspace Active</span>
+                      </label>
+                      <label className="flex items-center gap-2 pt-5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={ws.autoDiscoveryEnabled}
+                          onChange={(e) =>
+                            patchWorkspaceState(ws.id, { autoDiscoveryEnabled: e.target.checked })
+                          }
+                        />
+                        <span>Auto Discovery</span>
+                      </label>
+                    </div>
+
+                    <aside className="rounded-lg border border-border bg-muted/20 p-3.5 text-xs">
+                      <p className="font-semibold text-[11px] uppercase tracking-wider text-muted-foreground mb-2.5">
+                        NFC / QR Print Card
+                      </p>
+                      {ws.primaryQr ? (
+                        <div className="flex flex-col items-center text-center gap-2.5">
+                          <div className="p-1.5 rounded-md border border-neutral-200 bg-white">
+                            <QrCodeGraphic
+                              value={ws.primaryQr.publicUrl}
+                              size={136}
+                              alt={`QR code for ${ws.name} ${ws.primaryQr.label}`}
+                            />
+                          </div>
+                          <div className="min-w-0 w-full">
+                            <p className="font-semibold text-foreground truncate">
+                              {ws.primaryQr.label}
+                            </p>
+                            <p className="text-[11px] text-muted-foreground truncate">
+                              {ws.primaryQr.perkTitle}
+                            </p>
+                          </div>
+                          <div className="w-full grid grid-cols-2 gap-1.5">
+                            <a
+                              href={`/c/${encodeURIComponent(ws.primaryQr.code)}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className={`h-7 rounded border border-border bg-background hover:bg-accent inline-flex items-center justify-center text-[11px] font-medium ${FOCUS_RING}`}
+                            >
+                              Test Live
+                            </a>
+                            <button
+                              type="button"
+                              disabled={downloadingQrId === ws.primaryQr.id}
+                              onClick={async () => {
+                                const qr = ws.primaryQr;
+                                if (!qr) return;
+                                setDownloadingQrId(qr.id);
+                                setError(null);
+                                try {
+                                  await downloadQrPng(qr.publicUrl, `${ws.slug}-${qr.code}`);
+                                } catch {
+                                  setError("Could not download QR PNG.");
+                                } finally {
+                                  setDownloadingQrId(null);
+                                }
+                              }}
+                              className={`h-7 rounded border border-border bg-background hover:bg-accent text-[11px] font-medium disabled:opacity-50 cursor-pointer ${FOCUS_RING}`}
+                            >
+                              {downloadingQrId === ws.primaryQr.id ? "Exporting..." : "Download PNG"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setQrWorkspace(ws)}
+                              className={`btn-brand col-span-2 h-7 rounded text-[11px] font-semibold cursor-pointer ${FOCUS_RING}`}
+                            >
+                              Preview &amp; Cards
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="rounded-md border border-dashed border-border bg-background/60 p-4 flex flex-col items-center text-center gap-2.5">
+                          <p className="text-muted-foreground">No NFC/QR card yet</p>
+                          <button
+                            type="button"
+                            onClick={() => setQrWorkspace(ws)}
+                            className={`btn-brand h-8 px-3 rounded-md text-xs font-semibold cursor-pointer ${FOCUS_RING}`}
+                          >
+                            Create QR Card
+                          </button>
+                        </div>
+                      )}
+                    </aside>
                   </div>
 
                   <div className="border-t border-border pt-4 space-y-3">

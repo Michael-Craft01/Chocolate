@@ -38,6 +38,13 @@ export interface WorkspaceRow {
   autoDiscoveryEnabled: boolean;
   owner: { id: string; email: string | null; role: string };
   whatsappAccounts: WhatsAppAccountRow[];
+  primaryQr?: {
+    id: string;
+    code: string;
+    label: string;
+    perkTitle: string;
+    publicUrl: string;
+  } | null;
   _count: {
     campaigns: number;
     qrCodes: number;
