@@ -8,6 +8,7 @@ import { WorkspaceOnboardingModal } from "@/components/admin/WorkspaceOnboarding
 import { ConnectWhatsAppModal } from "@/components/admin/ConnectWhatsAppModal";
 import { TestSendModal } from "@/components/admin/TestSendModal";
 import { QrCardsModal } from "@/components/admin/QrCardsModal";
+import { VenueMicrositeModal } from "@/components/admin/VenueMicrositeModal";
 import type {
   AdminHealth,
   CurrentUserInfo,
@@ -49,6 +50,7 @@ export default function AdminPanelPage() {
     account: WhatsAppAccountRow;
   } | null>(null);
   const [qrWorkspace, setQrWorkspace] = useState<WorkspaceRow | null>(null);
+  const [micrositeWorkspace, setMicrositeWorkspace] = useState<WorkspaceRow | null>(null);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -443,6 +445,13 @@ export default function AdminPanelPage() {
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
+                        onClick={() => setMicrositeWorkspace(ws)}
+                        className={`h-8 px-3 rounded-md border border-border bg-background hover:bg-accent text-xs font-medium cursor-pointer ${FOCUS_RING}`}
+                      >
+                        Venue Microsite
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => setQrWorkspace(ws)}
                         className={`h-8 px-3 rounded-md border border-border bg-background hover:bg-accent text-xs font-medium cursor-pointer ${FOCUS_RING}`}
                       >
@@ -790,6 +799,15 @@ export default function AdminPanelPage() {
         workspace={qrWorkspace}
         onClose={() => setQrWorkspace(null)}
         onChanged={async () => {
+          await loadData();
+        }}
+      />
+
+      <VenueMicrositeModal
+        workspace={micrositeWorkspace}
+        onClose={() => setMicrositeWorkspace(null)}
+        onSaved={async (name) => {
+          setNotice(`Saved venue microsite for "${name}".`);
           await loadData();
         }}
       />

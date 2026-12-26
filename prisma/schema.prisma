@@ -307,6 +307,7 @@ model ClientWorkspace {
   googleReviewUrl    String?
   defaultPerkTitle     String?
   defaultPerkTerms     String?           @db.Text
+  micrositeConfig      Json?
   isActive             Boolean           @default(true)
   // Admin-configurable operational limits (replaces SaaS billing quotas)
   monthlyB2bTarget     Int               @default(200)

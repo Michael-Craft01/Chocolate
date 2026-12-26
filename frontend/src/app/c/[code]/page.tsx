@@ -6,6 +6,7 @@ import {
   isQrCodeAvailable,
   isValidQrSlug,
 } from "@/lib/server/qrHelpers";
+import { normalizeStoredMicrosite } from "@/lib/server/microsite";
 import { VipTapCard, type PublicQrPayload } from "@/components/vip/VipTapCard";
 
 export const dynamic = "force-dynamic";
@@ -40,6 +41,7 @@ const loadPublicQrCard = cache(async (rawCode: string): Promise<LoadedQrCard | n
             isActive: true,
             countryCode: true,
             googleReviewUrl: true,
+            micrositeConfig: true,
           },
         },
       },
@@ -61,6 +63,7 @@ const loadPublicQrCard = cache(async (rawCode: string): Promise<LoadedQrCard | n
         termsText: qr.termsText,
         consentTextVersion: qr.consentTextVersion,
         googleReviewUrl: getSafeHttpsUrl(qr.workspace.googleReviewUrl),
+        microsite: normalizeStoredMicrosite(qr.workspace.micrositeConfig),
       },
     };
   } catch (err) {
@@ -88,8 +91,9 @@ export async function generateMetadata({
   const { payload } = loaded;
   const title = `${payload.workspaceName} — ${payload.perkTitle}`;
   const description =
+    payload.microsite.tagline ||
     payload.perkDescription ||
-    `Join the ${payload.workspaceName} VIP Club to claim your exclusive perk.`;
+    `Explore ${payload.workspaceName}'s menu, events, reviews, and VIP Club.`;
 
   return {
     title,

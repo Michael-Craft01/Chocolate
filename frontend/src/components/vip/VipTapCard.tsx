@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { X } from "lucide-react";
+import type { VenueMicrositeConfig } from "@/lib/server/microsite";
 
 export interface PublicQrPayload {
   code: string;
@@ -13,6 +14,7 @@ export interface PublicQrPayload {
   termsText: string | null;
   consentTextVersion: string;
   googleReviewUrl: string | null;
+  microsite: VenueMicrositeConfig;
 }
 
 interface OptInResult {
@@ -41,6 +43,8 @@ const MONTHS = [
   "December",
 ];
 
+const PHONE_HREF_RE = /^[+\d\s()-]{6,32}$/;
+
 function getInitials(name: string): string {
   const parts = name
     .trim()
@@ -61,10 +65,19 @@ function safeHttpsHref(url: string | null | undefined): string | null {
   }
 }
 
+function safeTelHref(phone: string | null | undefined): string | null {
+  if (!phone || !PHONE_HREF_RE.test(phone.trim())) return null;
+  const digits = phone.replace(/[^\d+]/g, "");
+  return digits.length >= 6 ? `tel:${digits}` : null;
+}
+
 export function VipTapCard({ card }: { card: PublicQrPayload }) {
   const storageKey = `vip_pass:${card.code}`;
 
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [showPass, setShowPass] = useState(false);
+  const [activeMenuIdx, setActiveMenuIdx] = useState(0);
+
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
   const [dish1, setDish1] = useState("");
@@ -79,6 +92,26 @@ export function VipTapCard({ card }: { card: PublicQrPayload }) {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [result, setResult] = useState<OptInResult | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
+
+  const menuSections = card.microsite.menuSections;
+  const events = card.microsite.events;
+  const socials = card.microsite.socials;
+
+  const quickDishSuggestions = useMemo(() => {
+    const seen = new Set<string>();
+    const names: string[] = [];
+    for (const section of menuSections) {
+      for (const item of section.items) {
+        const key = item.name.toLowerCase();
+        if (!seen.has(key)) {
+          seen.add(key);
+          names.push(item.name);
+        }
+        if (names.length >= 8) return names;
+      }
+    }
+    return names;
+  }, [menuSections]);
 
   useEffect(() => {
     try {
@@ -110,6 +143,14 @@ export function VipTapCard({ card }: { card: PublicQrPayload }) {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [sheetOpen]);
+
+  const fillNextDishSlot = (dishName: string) => {
+    const existing = [dish1, dish2, dish3].map((d) => d.trim().toLowerCase());
+    if (existing.includes(dishName.toLowerCase())) return;
+    if (!dish1.trim()) setDish1(dishName);
+    else if (!dish2.trim()) setDish2(dishName);
+    else if (!dish3.trim()) setDish3(dishName);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -152,6 +193,7 @@ export function VipTapCard({ card }: { card: PublicQrPayload }) {
         googleReviewUrl: safeHttpsHref(issued.googleReviewUrl),
       };
       setResult(sanitized);
+      setShowPass(true);
       setSheetOpen(false);
 
       try {
@@ -184,6 +226,7 @@ export function VipTapCard({ card }: { card: PublicQrPayload }) {
       // Ignore storage errors.
     }
     setResult(null);
+    setShowPass(false);
     setFullName("");
     setPhone("");
     setDish1("");
@@ -202,7 +245,15 @@ export function VipTapCard({ card }: { card: PublicQrPayload }) {
     card.countryCode.toUpperCase() === "ZW" ? "e.g. 077 123 4567" : "e.g. +263 77 123 4567";
   const cardReviewUrl = safeHttpsHref(card.googleReviewUrl);
 
-  if (result) {
+  const socialLinks = [
+    { label: "Instagram", href: safeHttpsHref(socials.instagram), external: true },
+    { label: "Facebook", href: safeHttpsHref(socials.facebook), external: true },
+    { label: "TikTok", href: safeHttpsHref(socials.tiktok), external: true },
+    { label: "Website", href: safeHttpsHref(socials.website), external: true },
+    { label: "Call", href: safeTelHref(socials.phone), external: false },
+  ].filter((link): link is { label: string; href: string; external: boolean } => Boolean(link.href));
+
+  if (result && showPass) {
     const passReviewUrl = safeHttpsHref(result.googleReviewUrl);
 
     return (
@@ -278,7 +329,14 @@ export function VipTapCard({ card }: { card: PublicQrPayload }) {
               </div>
             )}
 
-            <div className="pt-1 text-center">
+            <div className="flex flex-col items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowPass(false)}
+                className="text-xs font-medium text-[var(--foreground)] underline underline-offset-4 hover:opacity-80 transition-opacity cursor-pointer"
+              >
+                Back to Menu &amp; Venue
+              </button>
               <button
                 type="button"
                 onClick={handleReset}
@@ -293,70 +351,227 @@ export function VipTapCard({ card }: { card: PublicQrPayload }) {
     );
   }
 
+  const activeSection = menuSections[activeMenuIdx] || menuSections[0] || null;
+
   return (
-    <main className="min-h-screen flex items-center justify-center bg-[var(--background)] text-[var(--foreground)] px-4 py-8">
-      <div className="w-full max-w-md border border-[var(--border)] rounded-2xl bg-[var(--card)] shadow-sm p-7 space-y-6">
-        <div className="space-y-4">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
+    <main className="min-h-screen bg-[var(--background)] text-[var(--foreground)] px-4 py-8">
+      <div className="mx-auto w-full max-w-lg space-y-5">
+        {/* Hero & VIP Perk Card */}
+        <section className="border border-[var(--border)] rounded-2xl bg-[var(--card)] shadow-sm p-6 sm:p-7 space-y-5">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-3.5 min-w-0">
               <div
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--secondary)] text-xs font-semibold tracking-wider text-[var(--foreground)]"
+                className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--secondary)] text-sm font-semibold tracking-wider text-[var(--foreground)]"
                 aria-hidden="true"
               >
                 {initials}
               </div>
-              <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-[var(--muted-foreground)] truncate">
-                {card.workspaceName}
-              </p>
+              <div className="min-w-0">
+                <h1 className="text-xl font-semibold tracking-tight truncate">
+                  {card.workspaceName}
+                </h1>
+                {card.microsite.tagline && (
+                  <p className="text-xs text-[var(--muted-foreground)] mt-0.5 leading-relaxed">
+                    {card.microsite.tagline}
+                  </p>
+                )}
+              </div>
             </div>
             <span className="shrink-0 rounded-full border border-[var(--border)] bg-[var(--secondary)] px-2.5 py-0.5 text-[10px] font-medium text-[var(--muted-foreground)]">
               {card.label}
             </span>
           </div>
 
-          <div className="space-y-2">
-            <h1 className="text-2xl font-semibold tracking-tight">{card.perkTitle}</h1>
-            {card.perkDescription && (
-              <p className="text-sm text-[var(--muted-foreground)] leading-relaxed">
-                {card.perkDescription}
+          {(card.microsite.address || card.microsite.openingHours) && (
+            <div className="space-y-1 text-xs text-[var(--muted-foreground)]">
+              {card.microsite.address && <p>{card.microsite.address}</p>}
+              {card.microsite.openingHours && <p>{card.microsite.openingHours}</p>}
+            </div>
+          )}
+
+          <div className="rounded-xl border border-[var(--border)] bg-[var(--secondary)]/60 p-4 space-y-3">
+            <div className="space-y-1">
+              <p className="text-[10px] font-medium uppercase tracking-[0.16em] text-[var(--muted-foreground)]">
+                VIP Club Offer
+              </p>
+              <h2 className="text-lg font-semibold tracking-tight">{card.perkTitle}</h2>
+              {card.perkDescription && (
+                <p className="text-xs text-[var(--muted-foreground)] leading-relaxed">
+                  {card.perkDescription}
+                </p>
+              )}
+            </div>
+
+            {result ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowPass(true)}
+                  className="flex-1 h-11 rounded-md bg-[var(--primary)] text-[var(--primary-foreground)] px-4 text-sm font-medium hover:opacity-90 transition-opacity cursor-pointer"
+                >
+                  View My VIP Pass ({result.voucherCode})
+                </button>
+              </div>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setSheetOpen(true)}
+                  className="w-full h-11 rounded-md bg-[var(--primary)] text-[var(--primary-foreground)] px-4 text-sm font-medium hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]/40 transition-opacity cursor-pointer"
+                >
+                  Claim VIP Perk
+                </button>
+                <p className="text-[11px] text-center text-[var(--muted-foreground)]">
+                  Takes 15 seconds · Instant VIP voucher
+                </p>
+              </>
+            )}
+
+            {card.termsText && (
+              <p className="text-[11px] text-[var(--muted-foreground)] leading-relaxed">
+                {card.termsText}
               </p>
             )}
           </div>
-        </div>
+        </section>
 
-        <div className="space-y-3">
-          <button
-            type="button"
-            onClick={() => setSheetOpen(true)}
-            className="w-full h-11 rounded-md bg-[var(--primary)] text-[var(--primary-foreground)] px-4 text-sm font-medium hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]/40 transition-opacity cursor-pointer"
-          >
-            Claim VIP Perk
-          </button>
-          <p className="text-xs text-center text-[var(--muted-foreground)]">
-            Takes 15 seconds · Instant VIP voucher
-          </p>
-        </div>
+        {/* Digital Menu */}
+        {activeSection && (
+          <section className="border border-[var(--border)] rounded-2xl bg-[var(--card)] shadow-sm p-6 space-y-4">
+            <div className="space-y-1">
+              <p className="text-[10px] font-medium uppercase tracking-[0.16em] text-[var(--muted-foreground)]">
+                Digital Menu
+              </p>
+              <h2 className="text-lg font-semibold tracking-tight">Menu</h2>
+            </div>
 
-        {card.termsText && (
-          <p className="text-xs text-[var(--muted-foreground)] text-center leading-relaxed">
-            {card.termsText}
-          </p>
+            {menuSections.length > 1 && (
+              <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                {menuSections.map((section, idx) => {
+                  const active = idx === activeMenuIdx;
+                  return (
+                    <button
+                      key={`${section.title}-${idx}`}
+                      type="button"
+                      onClick={() => setActiveMenuIdx(idx)}
+                      className={`shrink-0 h-8 px-3 rounded-full border text-xs font-medium transition-colors cursor-pointer ${
+                        active
+                          ? "border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)]"
+                          : "border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                      }`}
+                    >
+                      {section.title}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="divide-y divide-[var(--border)]">
+              {activeSection.items.map((item, idx) => (
+                <div key={`${item.name}-${idx}`} className="py-3 flex items-start justify-between gap-4">
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-sm font-medium text-[var(--foreground)]">{item.name}</p>
+                      {item.tag && (
+                        <span className="rounded-full border border-[var(--border)] bg-[var(--secondary)] px-2 py-0.5 text-[10px] font-medium text-[var(--muted-foreground)]">
+                          {item.tag}
+                        </span>
+                      )}
+                    </div>
+                    {item.description && (
+                      <p className="text-xs text-[var(--muted-foreground)] leading-relaxed">
+                        {item.description}
+                      </p>
+                    )}
+                  </div>
+                  {item.price && (
+                    <span className="shrink-0 text-sm font-medium tabular-nums text-[var(--foreground)]">
+                      {item.price}
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+          </section>
         )}
 
-        {cardReviewUrl && (
-          <div className="border-t border-[var(--border)] pt-4 text-center">
-            <a
-              href={cardReviewUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-xs underline underline-offset-4 text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors"
-            >
-              Just want to leave an honest Google review?
-            </a>
-          </div>
+        {/* Upcoming Events & News */}
+        {events.length > 0 && (
+          <section className="border border-[var(--border)] rounded-2xl bg-[var(--card)] shadow-sm p-6 space-y-4">
+            <div className="space-y-1">
+              <p className="text-[10px] font-medium uppercase tracking-[0.16em] text-[var(--muted-foreground)]">
+                What&apos;s On
+              </p>
+              <h2 className="text-lg font-semibold tracking-tight">Upcoming Events &amp; News</h2>
+            </div>
+
+            <div className="space-y-3">
+              {events.map((event, idx) => (
+                <div
+                  key={`${event.title}-${idx}`}
+                  className="rounded-xl border border-[var(--border)] bg-[var(--secondary)]/50 p-4 space-y-1"
+                >
+                  {event.dateLabel && (
+                    <p className="text-[11px] font-medium uppercase tracking-wider text-[var(--muted-foreground)]">
+                      {event.dateLabel}
+                    </p>
+                  )}
+                  <h3 className="text-sm font-semibold">{event.title}</h3>
+                  {event.description && (
+                    <p className="text-xs text-[var(--muted-foreground)] leading-relaxed">
+                      {event.description}
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Reviews & Socials */}
+        {(cardReviewUrl || socialLinks.length > 0) && (
+          <section className="border border-[var(--border)] rounded-2xl bg-[var(--card)] shadow-sm p-6 space-y-4">
+            {cardReviewUrl && (
+              <div className="space-y-2.5 text-center">
+                <p className="text-sm text-[var(--muted-foreground)]">
+                  Enjoyed your visit at {card.workspaceName}?
+                </p>
+                <a
+                  href={cardReviewUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex h-11 w-full items-center justify-center rounded-md border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--accent)] px-4 text-sm font-medium transition-colors"
+                >
+                  Leave an Honest Google Review
+                </a>
+              </div>
+            )}
+
+            {socialLinks.length > 0 && (
+              <div className={cardReviewUrl ? "border-t border-[var(--border)] pt-4 space-y-2.5" : "space-y-2.5"}>
+                <p className="text-[10px] font-medium uppercase tracking-[0.16em] text-[var(--muted-foreground)] text-center">
+                  Connect With Us
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  {socialLinks.map((link) => (
+                    <a
+                      key={link.label}
+                      href={link.href}
+                      {...(link.external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+                      className="inline-flex h-9 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--secondary)]/60 hover:bg-[var(--accent)] px-4 text-xs font-medium transition-colors"
+                    >
+                      {link.label}
+                    </a>
+                  ))}
+                </div>
+              </div>
+            )}
+          </section>
         )}
       </div>
 
+      {/* Slide-Up VIP Opt-In Sheet */}
       {sheetOpen && (
         <div
           className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[var(--background)]/80 backdrop-blur-sm"
@@ -464,6 +679,20 @@ export function VipTapCard({ card }: { card: PublicQrPayload }) {
                     className="w-full h-10 rounded-md border border-[var(--input)] bg-[var(--background)] px-3.5 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--ring)]/40"
                   />
                 </div>
+                {quickDishSuggestions.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {quickDishSuggestions.map((dish) => (
+                      <button
+                        key={dish}
+                        type="button"
+                        onClick={() => fillNextDishSlot(dish)}
+                        className="rounded-full border border-[var(--border)] bg-[var(--secondary)]/70 hover:bg-[var(--accent)] px-2.5 py-1 text-[11px] text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors cursor-pointer"
+                      >
+                        + {dish}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div className="space-y-2">

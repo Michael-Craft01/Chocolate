@@ -7,6 +7,7 @@ import {
   isValidQrSlug,
   SlidingWindowRateLimiter,
 } from '@/lib/server/qrHelpers';
+import { normalizeStoredMicrosite } from '@/lib/server/microsite';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -51,6 +52,7 @@ export async function GET(
             isActive: true,
             countryCode: true,
             googleReviewUrl: true,
+            micrositeConfig: true,
           },
         },
       },
@@ -75,6 +77,7 @@ export async function GET(
       termsText: qr.termsText,
       consentTextVersion: qr.consentTextVersion,
       googleReviewUrl: getSafeHttpsUrl(qr.workspace.googleReviewUrl),
+      microsite: normalizeStoredMicrosite(qr.workspace.micrositeConfig),
     });
   } catch (err) {
     console.error('Public QR lookup failed:', err instanceof Error ? err.message : err);
