@@ -81,6 +81,10 @@ export function SimulatorTab({
           replyMode: template.replyMode,
           systemInstructions: template.systemInstructions,
           templateBody: template.templateBody,
+          touch2TemplateBody: template.touch2TemplateBody,
+          touch3TemplateBody: template.touch3TemplateBody,
+          touch2DelayDays: template.touch2DelayDays,
+          touch3DelayDays: template.touch3DelayDays,
           stageDefinitions: template.stageDefinitions,
           flagRules: template.flagRules,
           maxAutoRepliesPerThread: template.maxAutoRepliesPerThread,
@@ -300,9 +304,38 @@ export function SimulatorTab({
                 )}
               </div>
 
+              {result.outboundPreview && result.outboundPreview.length > 0 && (
+                <div className="flex flex-col gap-2">
+                  <p className="text-xs font-semibold text-foreground">
+                    3-Touch Outbound Preview
+                  </p>
+                  {result.outboundPreview.map((t) => (
+                    <div
+                      key={t.touchNumber}
+                      className="rounded-md border border-border/60 bg-background/50 p-3 space-y-1.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold text-foreground">
+                          Touch {t.touchNumber} · {t.delayLabel}
+                        </span>
+                        <span className="text-[10px] font-mono text-muted-foreground">
+                          Dashes: {t.styleChecks.hasAiDashes ? "FAIL" : "0"} · End emoji:{" "}
+                          {t.styleChecks.endsWithSingleEmoji ? "OK" : "CHECK"}
+                        </span>
+                      </div>
+                      <p className="text-xs text-foreground whitespace-pre-wrap leading-relaxed">
+                        {t.text}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+
               <div className="space-y-1.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-xs font-semibold text-foreground">Reply</p>
+                  <p className="text-xs font-semibold text-foreground">
+                    Optional Reply Draft (Meta handles live replies in Passive Mode)
+                  </p>
                   {result.styleChecks && (
                     <span className="text-[10px] font-mono text-muted-foreground">
                       Dashes: {result.styleChecks.hasAiDashes ? "FAIL" : "0"} · End emoji:{" "}

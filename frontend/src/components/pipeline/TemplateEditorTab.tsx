@@ -219,6 +219,7 @@ export function TemplateEditorTab({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
+                  <SelectItem value="PASSIVE_FLAG_ONLY">Passive: Stop &amp; Flag Only (Recommended)</SelectItem>
                   <SelectItem value="DRAFT_ONLY">Draft for Approval</SelectItem>
                   <SelectItem value="AUTO_SEND_UNFLAGGED">Auto-Send Unflagged</SelectItem>
                   <SelectItem value="MANUAL_ONLY">Manual Only</SelectItem>
@@ -326,12 +327,78 @@ export function TemplateEditorTab({
             </div>
             <Textarea
               id="pipeline-template-body"
-              rows={7}
+              rows={5}
               value={template.templateBody}
               onChange={(e) => onChange({ ...template, templateBody: e.target.value })}
               className="text-xs font-mono leading-relaxed"
-              placeholder="Paste reply template..."
+              placeholder="Touch 1 outbound invitation (Day 0)..."
             />
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="pipeline-touch2-body" className="text-xs text-muted-foreground">
+                  Touch 2 Follow-Up (If No Reply)
+                </Label>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] text-muted-foreground">Delay (days)</span>
+                  <Input
+                    type="number"
+                    min={1}
+                    max={30}
+                    value={template.touch2DelayDays}
+                    onChange={(e) =>
+                      onChange({
+                        ...template,
+                        touch2DelayDays: Math.max(1, Math.min(30, Number(e.target.value) || 2)),
+                      })
+                    }
+                    className="h-7 w-16 text-xs tabular-nums"
+                  />
+                </div>
+              </div>
+              <Textarea
+                id="pipeline-touch2-body"
+                rows={4}
+                value={template.touch2TemplateBody}
+                onChange={(e) => onChange({ ...template, touch2TemplateBody: e.target.value })}
+                className="text-xs font-mono leading-relaxed"
+                placeholder="Touch 2 follow-up script..."
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="pipeline-touch3-body" className="text-xs text-muted-foreground">
+                  Touch 3 Final Invite (Then Stop)
+                </Label>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] text-muted-foreground">Delay (days)</span>
+                  <Input
+                    type="number"
+                    min={1}
+                    max={30}
+                    value={template.touch3DelayDays}
+                    onChange={(e) =>
+                      onChange({
+                        ...template,
+                        touch3DelayDays: Math.max(1, Math.min(30, Number(e.target.value) || 3)),
+                      })
+                    }
+                    className="h-7 w-16 text-xs tabular-nums"
+                  />
+                </div>
+              </div>
+              <Textarea
+                id="pipeline-touch3-body"
+                rows={4}
+                value={template.touch3TemplateBody}
+                onChange={(e) => onChange({ ...template, touch3TemplateBody: e.target.value })}
+                className="text-xs font-mono leading-relaxed"
+                placeholder="Touch 3 final invitation script..."
+              />
+            </div>
           </div>
 
           <div className="flex flex-col gap-1.5">

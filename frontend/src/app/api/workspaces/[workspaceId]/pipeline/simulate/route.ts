@@ -8,6 +8,7 @@ import {
 } from '@/lib/server/pipelineAgentService';
 import {
   inspectReplyStyle,
+  renderOutboundTouchMessage,
   shouldAutoSendReply,
   validateSimulateInput,
   type PipelineTemplateConfig,
@@ -66,6 +67,44 @@ export async function POST(
         }
       : savedTemplate;
 
+    const ctaLink = activeCampaign?.ctaLink || `${getFrontendBaseUrl(req)}/c/${authorized.slug}`;
+    const campaignName =
+      validated.data.campaignName || activeCampaign?.name || `${authorized.name} Campaign`;
+    const offer =
+      activeCampaign?.productName || authorized.defaultPerkTitle || 'our latest invitation';
+
+    const touchVariables = {
+      contactName: validated.data.contactName,
+      firstName: validated.data.contactName.split(/\s+/)[0] || validated.data.contactName,
+      venueName: authorized.name,
+      businessName: validated.data.businessName,
+      campaignName,
+      offer,
+      ctaLink,
+      favoriteDishes: validated.data.favoriteDishes,
+      voucherCode: validated.data.voucherCode,
+    };
+
+    const outboundPreview = [1, 2, 3].map((touchNumber) => {
+      const text = renderOutboundTouchMessage({
+        template: effectiveTemplate,
+        touchNumber,
+        variables: touchVariables,
+      });
+      const delayLabel =
+        touchNumber === 1
+          ? 'Day 0 (Enrollment)'
+          : touchNumber === 2
+            ? `+${effectiveTemplate.touch2DelayDays}d if no reply`
+            : `+${effectiveTemplate.touch3DelayDays}d after Touch 2 (Final)`;
+      return {
+        touchNumber,
+        delayLabel,
+        text,
+        styleChecks: inspectReplyStyle(text),
+      };
+    });
+
     if (optOutDetected) {
       return NextResponse.json({
         audienceTrack: track,
@@ -77,22 +116,17 @@ export async function POST(
         suggestedStage: 'OPTED_OUT',
         replyText: '',
         generationSource: 'OPT_OUT_GUARD',
-        summary: 'STOP / opt-out keyword detected: contact suppressed, archived, zero replies sent.',
+        summary: 'STOP / opt-out keyword detected: sequence canceled, contact suppressed, zero replies sent.',
         aiUsed: false,
         aiError: null,
         styleChecks: null,
+        outboundPreview,
         autoSendDecision: {
           allowed: false,
           reasons: ['Contact opted out (STOP).'],
         },
       });
     }
-
-    const ctaLink = activeCampaign?.ctaLink || `${getFrontendBaseUrl(req)}/c/${authorized.slug}`;
-    const campaignName =
-      validated.data.campaignName || activeCampaign?.name || `${authorized.name} Campaign`;
-    const offer =
-      activeCampaign?.productName || authorized.defaultPerkTitle || 'our latest invitation';
 
     const result = await runTemplateAndFlagEngine({
       template: effectiveTemplate,
@@ -129,6 +163,7 @@ export async function POST(
       optOutDetected: false,
       ...result,
       styleChecks: inspectReplyStyle(result.replyText),
+      outboundPreview,
       autoSendDecision,
     });
   } catch (err) {

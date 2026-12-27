@@ -23,7 +23,20 @@ export type PipelineStageValue =
   | 'HUMAN_HANDOFF'
   | 'OPTED_OUT';
 
-export type ConversationReplyModeValue = 'DRAFT_ONLY' | 'AUTO_SEND_UNFLAGGED' | 'MANUAL_ONLY';
+export type ConversationReplyModeValue =
+  | 'PASSIVE_FLAG_ONLY'
+  | 'DRAFT_ONLY'
+  | 'AUTO_SEND_UNFLAGGED'
+  | 'MANUAL_ONLY';
+
+export type OutboundSequenceStatusValue =
+  | 'ACTIVE'
+  | 'PAUSED'
+  | 'REPLIED_HANDED_OFF'
+  | 'COMPLETED'
+  | 'STOPPED_MANUAL'
+  | 'OPTED_OUT'
+  | 'FAILED';
 
 export type ConversationStatusValue =
   | 'OPEN'
@@ -83,6 +96,10 @@ export interface PipelineTemplateConfig {
   replyMode: ConversationReplyModeValue;
   systemInstructions: string;
   templateBody: string;
+  touch2TemplateBody: string;
+  touch3TemplateBody: string;
+  touch2DelayDays: number;
+  touch3DelayDays: number;
   stageDefinitions: PipelineStageDefinition[];
   flagRules: PipelineFlagRule[];
   maxAutoRepliesPerThread: number;
@@ -160,9 +177,20 @@ export const EDITABLE_PIPELINE_STAGES: readonly PipelineStageValue[] = [
 ] as const;
 
 export const CONVERSATION_REPLY_MODES: readonly ConversationReplyModeValue[] = [
+  'PASSIVE_FLAG_ONLY',
   'DRAFT_ONLY',
   'AUTO_SEND_UNFLAGGED',
   'MANUAL_ONLY',
+] as const;
+
+export const OUTBOUND_SEQUENCE_STATUSES: readonly OutboundSequenceStatusValue[] = [
+  'ACTIVE',
+  'PAUSED',
+  'REPLIED_HANDED_OFF',
+  'COMPLETED',
+  'STOPPED_MANUAL',
+  'OPTED_OUT',
+  'FAILED',
 ] as const;
 
 export const CONVERSATION_STATUSES: readonly ConversationStatusValue[] = [
@@ -727,13 +755,39 @@ export const DEFAULT_SYSTEM_INSTRUCTIONS_BY_TRACK: Readonly<Record<PipelineAudie
 export const DEFAULT_TEMPLATE_BODY_BY_TRACK: Readonly<Record<PipelineAudienceTrackValue, string>> = {
   B2B_BUSINESS: [
     '{{businessName}}, your team deserves better than another average lunch.',
-    '{{venueName}} is hosting {{campaignName}} with {{offer}}.',
-    'Preview the lineup and pick a slot: {{ctaLink}}',
+    '{{venueName}} is inviting local teams to {{campaignName}} with {{offer}}.',
+    'Preview details here: {{ctaLink}}',
   ].join('\n'),
   VIP_NFC_DINER: [
     '{{firstName}}, good food hits different when you are on the VIP list.',
     '{{venueName}} is inviting you to {{campaignName}} with {{offer}}.',
     'See what is waiting: {{ctaLink}}',
+  ].join('\n'),
+};
+
+export const DEFAULT_TOUCH2_BODY_BY_TRACK: Readonly<Record<PipelineAudienceTrackValue, string>> = {
+  B2B_BUSINESS: [
+    'Quick follow up for {{businessName}}.',
+    '{{campaignName}} slots at {{venueName}} are filling fast.',
+    'Take a look here: {{ctaLink}}',
+  ].join('\n'),
+  VIP_NFC_DINER: [
+    'Quick reminder, {{firstName}}.',
+    'Your VIP invite to {{campaignName}} at {{venueName}} is still open.',
+    'Check it out: {{ctaLink}}',
+  ].join('\n'),
+};
+
+export const DEFAULT_TOUCH3_BODY_BY_TRACK: Readonly<Record<PipelineAudienceTrackValue, string>> = {
+  B2B_BUSINESS: [
+    'Final invite for {{businessName}}.',
+    'If your team wants {{offer}} at {{venueName}}, reply anytime and our team takes it from there.',
+    'Details: {{ctaLink}}',
+  ].join('\n'),
+  VIP_NFC_DINER: [
+    'Last shout for this round, {{firstName}}.',
+    'Reply anytime if you want a table at {{venueName}} and our host team will sort you out.',
+    'Menu: {{ctaLink}}',
   ].join('\n'),
 };
 
@@ -753,9 +807,13 @@ export function buildDefaultPipelineTemplate(
     isActive: true,
     ignoreUnknownSenders: true,
     endEmoji: DEFAULT_END_EMOJI_BY_TRACK[audienceTrack],
-    replyMode: 'DRAFT_ONLY',
+    replyMode: 'PASSIVE_FLAG_ONLY',
     systemInstructions: DEFAULT_SYSTEM_INSTRUCTIONS_BY_TRACK[audienceTrack],
     templateBody: DEFAULT_TEMPLATE_BODY_BY_TRACK[audienceTrack],
+    touch2TemplateBody: DEFAULT_TOUCH2_BODY_BY_TRACK[audienceTrack],
+    touch3TemplateBody: DEFAULT_TOUCH3_BODY_BY_TRACK[audienceTrack],
+    touch2DelayDays: 2,
+    touch3DelayDays: 3,
     stageDefinitions: (isVip ? DEFAULT_VIP_STAGE_DEFINITIONS : DEFAULT_B2B_STAGE_DEFINITIONS).map(
       (d) => ({ ...d })
     ),
@@ -1112,7 +1170,9 @@ export function shouldAutoSendReply(params: {
   const now = params.now ?? new Date();
   const reasons: string[] = [];
 
-  if (params.replyMode !== 'AUTO_SEND_UNFLAGGED') {
+  if (params.replyMode === 'PASSIVE_FLAG_ONLY') {
+    reasons.push('Outbound-only mode (PASSIVE_FLAG_ONLY): Meta Business Suite and restaurant staff handle replies.');
+  } else if (params.replyMode !== 'AUTO_SEND_UNFLAGGED') {
     reasons.push(`Reply mode is ${params.replyMode} (not AUTO_SEND_UNFLAGGED).`);
   }
   if (params.conversationAutomationPaused) {
@@ -1267,9 +1327,15 @@ export function buildPipelineAgentPrompts(params: {
     DEFAULT_END_EMOJI_BY_TRACK[params.template.audienceTrack]
   );
 
+  const modeLine =
+    params.template.replyMode === 'PASSIVE_FLAG_ONLY'
+      ? 'MODE: PASSIVE SIGNAL TRACKER. Meta Business Suite and restaurant staff handle live booking replies. Focus strictly on accurate ROI/risk flags, stage classification, and concise summary.'
+      : 'MODE: Draft a short bold reply anchored to the template while flagging key signals.';
+
   const systemPrompt = [
-    'You are a strict, security-hardened WhatsApp invitation and sales pipeline assistant.',
+    'You are a strict, security-hardened outbound invitation signal classifier and pipeline assistant.',
     `AUDIENCE TRACK: ${params.template.audienceTrack}.`,
+    modeLine,
     'STYLE RULES (STRICT):',
     '1. Personalise using the provided contact, business, or diner details.',
     '2. Write short, bold, punchy statements (2 to 3 crisp lines max).',
@@ -1396,6 +1462,10 @@ export interface ValidatedTemplateInput {
   replyMode: ConversationReplyModeValue;
   systemInstructions: string;
   templateBody: string;
+  touch2TemplateBody: string;
+  touch3TemplateBody: string;
+  touch2DelayDays: number;
+  touch3DelayDays: number;
   stageDefinitions: PipelineStageDefinition[];
   flagRules: PipelineFlagRule[];
   maxAutoRepliesPerThread: number;
@@ -1428,9 +1498,13 @@ export function validatePipelineTemplateInput(
     raw.ignoreUnknownSenders === undefined ? true : Boolean(raw.ignoreUnknownSenders);
   const endEmoji = sanitizeSingleEmoji(raw.endEmoji, DEFAULT_END_EMOJI_BY_TRACK[audienceTrack]);
 
-  const rawReplyMode = typeof raw.replyMode === 'string' ? raw.replyMode.trim().toUpperCase() : 'DRAFT_ONLY';
+  const rawReplyMode =
+    typeof raw.replyMode === 'string' ? raw.replyMode.trim().toUpperCase() : 'PASSIVE_FLAG_ONLY';
   if (!REPLY_MODE_SET.has(rawReplyMode)) {
-    return { ok: false, error: 'replyMode must be DRAFT_ONLY, AUTO_SEND_UNFLAGGED, or MANUAL_ONLY' };
+    return {
+      ok: false,
+      error: 'replyMode must be PASSIVE_FLAG_ONLY, DRAFT_ONLY, AUTO_SEND_UNFLAGGED, or MANUAL_ONLY',
+    };
   }
   const replyMode = rawReplyMode as ConversationReplyModeValue;
 
@@ -1444,6 +1518,28 @@ export function validatePipelineTemplateInput(
     typeof raw.templateBody === 'string' ? sanitizeReplyText(raw.templateBody, 8000) : '';
   if (!templateBody) {
     return { ok: false, error: 'templateBody is required' };
+  }
+
+  const touch2Raw =
+    typeof raw.touch2TemplateBody === 'string' && raw.touch2TemplateBody.trim()
+      ? raw.touch2TemplateBody
+      : DEFAULT_TOUCH2_BODY_BY_TRACK[audienceTrack];
+  const touch2TemplateBody = sanitizeReplyText(touch2Raw, 8000);
+
+  const touch3Raw =
+    typeof raw.touch3TemplateBody === 'string' && raw.touch3TemplateBody.trim()
+      ? raw.touch3TemplateBody
+      : DEFAULT_TOUCH3_BODY_BY_TRACK[audienceTrack];
+  const touch3TemplateBody = sanitizeReplyText(touch3Raw, 8000);
+
+  const touch2DelayRaw = raw.touch2DelayDays === undefined ? 2 : Number(raw.touch2DelayDays);
+  if (!Number.isInteger(touch2DelayRaw) || touch2DelayRaw < 1 || touch2DelayRaw > 30) {
+    return { ok: false, error: 'touch2DelayDays must be an integer between 1 and 30' };
+  }
+
+  const touch3DelayRaw = raw.touch3DelayDays === undefined ? 3 : Number(raw.touch3DelayDays);
+  if (!Number.isInteger(touch3DelayRaw) || touch3DelayRaw < 1 || touch3DelayRaw > 30) {
+    return { ok: false, error: 'touch3DelayDays must be an integer between 1 and 30' };
   }
 
   const stageDefinitions = normalizeStoredStageDefinitions(raw.stageDefinitions, audienceTrack);
@@ -1507,6 +1603,10 @@ export function validatePipelineTemplateInput(
       replyMode,
       systemInstructions,
       templateBody,
+      touch2TemplateBody,
+      touch3TemplateBody,
+      touch2DelayDays: touch2DelayRaw,
+      touch3DelayDays: touch3DelayRaw,
       stageDefinitions,
       flagRules,
       maxAutoRepliesPerThread: maxAutoRaw,
@@ -1773,4 +1873,153 @@ export function validateSimulateInput(
       templateOverride,
     },
   };
+}
+
+// =============================================================================
+// Outbound 3-Touch Sequence Helpers & Validators
+// =============================================================================
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export function renderOutboundTouchMessage(params: {
+  template: Pick<
+    PipelineTemplateConfig,
+    'audienceTrack' | 'templateBody' | 'touch2TemplateBody' | 'touch3TemplateBody' | 'endEmoji'
+  >;
+  touchNumber: number;
+  variables: Record<string, string | null | undefined>;
+}): string {
+  const rawScript =
+    params.touchNumber === 2
+      ? params.template.touch2TemplateBody || DEFAULT_TOUCH2_BODY_BY_TRACK[params.template.audienceTrack]
+      : params.touchNumber >= 3
+        ? params.template.touch3TemplateBody || DEFAULT_TOUCH3_BODY_BY_TRACK[params.template.audienceTrack]
+        : params.template.templateBody || DEFAULT_TEMPLATE_BODY_BY_TRACK[params.template.audienceTrack];
+
+  const interpolated = renderCustomTemplate(rawScript, params.variables);
+  return enforceBoldShortStyle(
+    interpolated,
+    params.template.endEmoji || DEFAULT_END_EMOJI_BY_TRACK[params.template.audienceTrack]
+  );
+}
+
+export function computeNextTouchDueAt(
+  sentAt: Date,
+  nextTouchNumber: number,
+  touch2DelayDays: number,
+  touch3DelayDays: number
+): Date {
+  const delayDays = nextTouchNumber === 2 ? touch2DelayDays : touch3DelayDays;
+  const clamped = Math.max(1, Math.min(30, Math.round(delayDays)));
+  return new Date(sentAt.getTime() + clamped * DAY_MS);
+}
+
+/**
+ * Finds the highest numeric Meta template placeholder ({{1}}, {{2}}, ...) inside bodyText.
+ * Caps at 10 to prevent runaway parameter arrays.
+ */
+export function countMetaTemplatePlaceholders(bodyText: string | null | undefined): number {
+  if (typeof bodyText !== 'string' || !bodyText) return 0;
+  let maxIdx = 0;
+  const re = /\{\{\s*(\d+)\s*\}\}/g;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(bodyText)) !== null) {
+    const idx = Number.parseInt(match[1], 10);
+    if (Number.isInteger(idx) && idx > maxIdx) {
+      maxIdx = idx;
+    }
+  }
+  return Math.min(10, maxIdx);
+}
+
+/**
+ * Builds bodyVariables matching the exact placeholder count of the approved Meta template
+ * so Graph API never rejects the send with #132000 (parameter count mismatch).
+ */
+export function buildOutboundMetaBodyVariables(params: {
+  metaTemplateBodyText: string | null | undefined;
+  contactName: string;
+  renderedMessage: string;
+  campaignName: string;
+  offer: string;
+  ctaLink: string;
+}): string[] {
+  const count = countMetaTemplatePlaceholders(params.metaTemplateBodyText);
+  if (count === 0) return [];
+
+  const compactMsg = params.renderedMessage.replace(/\s+/g, ' ').trim().slice(0, 900);
+  const name = (params.contactName || 'there').trim().slice(0, 80);
+  const campaign = (params.campaignName || 'our invite').trim().slice(0, 120);
+  const offer = (params.offer || 'special access').trim().slice(0, 120);
+  const cta = (params.ctaLink || '').trim().slice(0, 240);
+
+  if (count === 1) return [compactMsg || name];
+  if (count === 2) return [name, compactMsg];
+
+  const pool = [name, campaign, offer, cta || compactMsg, compactMsg];
+  const out: string[] = [];
+  for (let i = 0; i < count; i++) {
+    out.push((pool[i] ?? compactMsg).slice(0, 500) || name);
+  }
+  return out;
+}
+
+export interface ValidatedEnrollSequenceInput {
+  campaignId: string;
+  audienceTrack: 'B2B_BUSINESS' | 'VIP_NFC_DINER' | 'BOTH';
+  metaTemplateId: string;
+  whatsappAccountId: string | null;
+  maxTouches: number;
+}
+
+export function validateEnrollSequenceInput(
+  raw: Record<string, unknown>
+): PipelineValidationResult<ValidatedEnrollSequenceInput> {
+  const campaignId = typeof raw.campaignId === 'string' ? raw.campaignId.trim() : '';
+  if (!campaignId) {
+    return { ok: false, error: 'campaignId is required' };
+  }
+
+  const rawTrack = typeof raw.audienceTrack === 'string' ? raw.audienceTrack.trim().toUpperCase() : 'BOTH';
+  if (rawTrack !== 'B2B_BUSINESS' && rawTrack !== 'VIP_NFC_DINER' && rawTrack !== 'BOTH') {
+    return { ok: false, error: 'audienceTrack must be B2B_BUSINESS, VIP_NFC_DINER, or BOTH' };
+  }
+
+  const metaTemplateId = typeof raw.metaTemplateId === 'string' ? raw.metaTemplateId.trim() : '';
+  if (!metaTemplateId) {
+    return { ok: false, error: 'metaTemplateId (an APPROVED Meta template) is required' };
+  }
+
+  const whatsappAccountId =
+    typeof raw.whatsappAccountId === 'string' && raw.whatsappAccountId.trim()
+      ? raw.whatsappAccountId.trim()
+      : null;
+
+  const maxRaw = raw.maxTouches === undefined ? MAX_ALLOWED_AUTO_MESSAGES : Number(raw.maxTouches);
+  if (!Number.isInteger(maxRaw) || maxRaw < 1 || maxRaw > MAX_ALLOWED_AUTO_MESSAGES) {
+    return { ok: false, error: `maxTouches must be an integer between 1 and ${MAX_ALLOWED_AUTO_MESSAGES}` };
+  }
+
+  return {
+    ok: true,
+    data: {
+      campaignId,
+      audienceTrack: rawTrack,
+      metaTemplateId,
+      whatsappAccountId,
+      maxTouches: maxRaw,
+    },
+  };
+}
+
+export type SequenceActionValue = 'PAUSE' | 'RESUME' | 'STOP';
+
+export function validateSequenceActionInput(
+  raw: Record<string, unknown>
+): PipelineValidationResult<{ action: SequenceActionValue }> {
+  const action = typeof raw.action === 'string' ? raw.action.trim().toUpperCase() : '';
+  if (action !== 'PAUSE' && action !== 'RESUME' && action !== 'STOP') {
+    return { ok: false, error: 'action must be PAUSE, RESUME, or STOP' };
+  }
+  return { ok: true, data: { action } };
 }

@@ -4,6 +4,7 @@ import { Suspense, useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { RefreshCw, Loader2 } from "lucide-react";
 import { sameOriginJson } from "@/lib/api";
+import { OutboundSequencesTab } from "@/components/pipeline/OutboundSequencesTab";
 import { TemplateEditorTab } from "@/components/pipeline/TemplateEditorTab";
 import { SimulatorTab } from "@/components/pipeline/SimulatorTab";
 import {
@@ -43,7 +44,7 @@ import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 
-type PipelineTab = "inbox" | "template" | "simulator";
+type PipelineTab = "sequences" | "inbox" | "template" | "simulator";
 
 const ALL_STAGES: PipelineStage[] = [
   "NEW_INBOUND",
@@ -70,7 +71,7 @@ function SalesPipelinePageContent() {
   const initialWsParam = searchParams.get("workspaceId");
   const initialConvParam = searchParams.get("conversationId");
 
-  const [tab, setTab] = useState<PipelineTab>("inbox");
+  const [tab, setTab] = useState<PipelineTab>(initialConvParam ? "inbox" : "sequences");
   const [workspaces, setWorkspaces] = useState<WorkspacePipelineSummary[]>([]);
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string>("");
   const [loadingSummary, setLoadingSummary] = useState(true);
@@ -455,12 +456,15 @@ function SalesPipelinePageContent() {
       )}
 
       <Tabs value={tab} onValueChange={(v) => setTab(v as PipelineTab)} className="gap-5">
-        <TabsList className="surface-subtle rounded-full p-1 h-auto w-fit gap-1">
+        <TabsList className="surface-subtle rounded-full p-1 h-auto w-fit gap-1 flex-wrap">
+          <TabsTrigger value="sequences" className="rounded-full px-4 py-1.5 text-xs font-semibold data-[state=active]:bg-foreground data-[state=active]:text-background">
+            Sequences
+          </TabsTrigger>
           <TabsTrigger value="inbox" className="rounded-full px-4 py-1.5 text-xs font-semibold data-[state=active]:bg-foreground data-[state=active]:text-background">
-            Inbox ({kpis.openFlags})
+            Reply Signals ({kpis.openFlags})
           </TabsTrigger>
           <TabsTrigger value="template" className="rounded-full px-4 py-1.5 text-xs font-semibold data-[state=active]:bg-foreground data-[state=active]:text-background">
-            Template &amp; Rules
+            Scripts &amp; Rules
           </TabsTrigger>
           <TabsTrigger value="simulator" className="rounded-full px-4 py-1.5 text-xs font-semibold data-[state=active]:bg-foreground data-[state=active]:text-background">
             Simulator
@@ -475,6 +479,20 @@ function SalesPipelinePageContent() {
           </Card>
         ) : (
           <>
+            <TabsContent value="sequences">
+              <OutboundSequencesTab
+                workspaceId={selectedWorkspaceId}
+                onOpenConversation={(convId) => {
+                  setSelectedConvId(convId);
+                  setTab("inbox");
+                }}
+                onDataChanged={() => {
+                  void loadSummary();
+                  void loadConversations();
+                }}
+              />
+            </TabsContent>
+
             <TabsContent value="template">
               {template ? (
                 <TemplateEditorTab

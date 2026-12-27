@@ -11,7 +11,20 @@ export type PipelineStage =
   | "HUMAN_HANDOFF"
   | "OPTED_OUT";
 
-export type ConversationReplyMode = "DRAFT_ONLY" | "AUTO_SEND_UNFLAGGED" | "MANUAL_ONLY";
+export type ConversationReplyMode =
+  | "PASSIVE_FLAG_ONLY"
+  | "DRAFT_ONLY"
+  | "AUTO_SEND_UNFLAGGED"
+  | "MANUAL_ONLY";
+
+export type OutboundSequenceStatus =
+  | "ACTIVE"
+  | "PAUSED"
+  | "REPLIED_HANDED_OFF"
+  | "COMPLETED"
+  | "STOPPED_MANUAL"
+  | "OPTED_OUT"
+  | "FAILED";
 
 export type ConversationStatus =
   | "OPEN"
@@ -202,6 +215,10 @@ export interface PipelineTemplateConfig {
   replyMode: ConversationReplyMode;
   systemInstructions: string;
   templateBody: string;
+  touch2TemplateBody: string;
+  touch3TemplateBody: string;
+  touch2DelayDays: number;
+  touch3DelayDays: number;
   stageDefinitions: PipelineStageDefinition[];
   flagRules: PipelineFlagRule[];
   maxAutoRepliesPerThread: number;
@@ -245,11 +262,91 @@ export interface SimulationResult {
     midTextEmojiCount: number;
     endsWithSingleEmoji: boolean;
   } | null;
+  outboundPreview?: Array<{
+    touchNumber: number;
+    delayLabel: string;
+    text: string;
+    styleChecks: {
+      hasAiDashes: boolean;
+      midTextEmojiCount: number;
+      endsWithSingleEmoji: boolean;
+    };
+  }>;
   autoSendDecision: {
     allowed: boolean;
     reasons: string[];
   };
 }
+
+export interface OutboundSequenceRow {
+  id: string;
+  workspaceId: string;
+  campaignId: string;
+  audienceTrack: PipelineAudienceTrack;
+  contactPhoneE164: string;
+  contactName: string | null;
+  status: OutboundSequenceStatus;
+  maxTouches: number;
+  touchesSent: number;
+  nextTouchNumber: number;
+  nextTouchDueAt: string | null;
+  lastTouchSentAt: string | null;
+  stoppedAt: string | null;
+  stopReason: string | null;
+  updatedAt: string;
+  campaign: { id: string; name: string; audienceSource: string; status: string };
+  metaTemplate: { id: string; name: string; language: string } | null;
+  whatsappAccount: { id: string; displayPhoneNumber: string; status: string } | null;
+  conversation: {
+    id: string;
+    openFlagCount: number;
+    highestFlagSeverity: FlagSeverity | null;
+    stage: PipelineStage;
+  } | null;
+}
+
+export interface EnrollOptionCampaign {
+  id: string;
+  name: string;
+  status: string;
+  audienceSource: string;
+  productName: string;
+  leadCount: number;
+}
+
+export interface EnrollOptionMetaTemplate {
+  id: string;
+  name: string;
+  language: string;
+  category: string;
+  bodyText: string;
+  whatsappAccount: {
+    id: string;
+    displayPhoneNumber: string;
+    purpose: string;
+    status: string;
+  };
+}
+
+export const SEQUENCE_STATUS_LABELS: Record<OutboundSequenceStatus, string> = {
+  ACTIVE: "Active",
+  PAUSED: "Paused",
+  REPLIED_HANDED_OFF: "Replied (Meta)",
+  COMPLETED: "Completed",
+  STOPPED_MANUAL: "Stopped",
+  OPTED_OUT: "Opted Out",
+  FAILED: "Failed",
+};
+
+export const SEQUENCE_STATUS_BADGE_CLASSES: Record<OutboundSequenceStatus, string> = {
+  ACTIVE: "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+  PAUSED: "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+  REPLIED_HANDED_OFF: "border-blue-500/30 bg-blue-500/10 text-blue-700 dark:text-blue-300",
+  COMPLETED: "border-border bg-muted text-foreground",
+  STOPPED_MANUAL: "border-border bg-muted text-muted-foreground",
+  OPTED_OUT: "border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-300",
+  FAILED: "border-red-500/40 bg-red-500/15 text-red-700 dark:text-red-300",
+};
 
 export const TRACK_LABELS: Record<PipelineAudienceTrack, string> = {
   B2B_BUSINESS: "B2B Businesses",

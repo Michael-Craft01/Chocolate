@@ -125,6 +125,7 @@ model Campaign {
   cycleRuns          CycleRun[]
   queryHistory       QueryHistory[]
   outboundMessages   OutboundMessage[]
+  outboundSequences  OutboundSequence[]
   createdAt          DateTime       @default(now())
   updatedAt          DateTime       @updatedAt
 
@@ -204,6 +205,7 @@ model Lead {
   outboundMessages OutboundMessage[]
   inboundMessages  InboundMessage[]
   conversations    SalesConversation[]
+  outboundSequences OutboundSequence[]
   createdAt        DateTime    @default(now())
 
   @@unique([campaignId, businessId])
@@ -331,6 +333,7 @@ model ClientWorkspace {
   conversations      SalesConversation[]
   conversationFlags  ConversationFlag[]
   draftReplies       ConversationDraftReply[]
+  outboundSequences  OutboundSequence[]
   createdAt          DateTime          @default(now())
   updatedAt          DateTime          @updatedAt
 
@@ -389,6 +392,7 @@ model WhatsAppAccount {
   outboundMessages     OutboundMessage[]
   inboundMessages      InboundMessage[]
   conversations        SalesConversation[]
+  outboundSequences    OutboundSequence[]
   createdAt            DateTime               @default(now())
   updatedAt            DateTime               @updatedAt
 
@@ -448,6 +452,7 @@ model Subscriber {
   outboundMessages   OutboundMessage[]
   inboundMessages    InboundMessage[]
   conversations      SalesConversation[]
+  outboundSequences  OutboundSequence[]
   createdAt          DateTime          @default(now())
   updatedAt          DateTime          @updatedAt
 
@@ -515,6 +520,7 @@ model MessageTemplate {
   lastSyncedAt      DateTime?
   broadcasts        Broadcast[]
   outboundMessages  OutboundMessage[]
+  outboundSequences OutboundSequence[]
   createdAt         DateTime          @default(now())
   updatedAt         DateTime          @updatedAt
 
@@ -602,6 +608,9 @@ model OutboundMessage {
   template          MessageTemplate?      @relation(fields: [templateId], references: [id], onDelete: SetNull)
   conversationId    String?
   conversation      SalesConversation?    @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  sequenceId        String?
+  sequence          OutboundSequence?     @relation(fields: [sequenceId], references: [id], onDelete: SetNull)
+  sequenceTouchNumber Int?
   recipientPhoneE164 String
   channel           MessageChannel        @default(WHATSAPP_CLOUD_API)
   messageKind       MessageKind
@@ -629,6 +638,7 @@ model OutboundMessage {
   @@index([subscriberId])
   @@index([broadcastId])
   @@index([conversationId, createdAt])
+  @@index([sequenceId, sequenceTouchNumber])
 }
 
 model InboundMessage {
@@ -732,9 +742,20 @@ enum PipelineStage {
 }
 
 enum ConversationReplyMode {
+  PASSIVE_FLAG_ONLY
   DRAFT_ONLY
   AUTO_SEND_UNFLAGGED
   MANUAL_ONLY
+}
+
+enum OutboundSequenceStatus {
+  ACTIVE
+  PAUSED
+  REPLIED_HANDED_OFF
+  COMPLETED
+  STOPPED_MANUAL
+  OPTED_OUT
+  FAILED
 }
 
 enum ConversationStatus {
@@ -779,6 +800,10 @@ model SalesPipelineTemplate {
   replyMode                ConversationReplyMode    @default(DRAFT_ONLY)
   systemInstructions       String                   @db.Text
   templateBody             String                   @db.Text
+  touch2TemplateBody       String?                  @db.Text
+  touch3TemplateBody       String?                  @db.Text
+  touch2DelayDays          Int                      @default(2)
+  touch3DelayDays          Int                      @default(3)
   stageDefinitions         Json
   flagRules                Json
   maxAutoRepliesPerThread  Int                      @default(3)
@@ -825,6 +850,7 @@ model SalesConversation {
   draftReplies           ConversationDraftReply[]
   inboundMessages        InboundMessage[]
   outboundMessages       OutboundMessage[]
+  outboundSequences      OutboundSequence[]
   createdAt              DateTime                 @default(now())
   updatedAt              DateTime                 @updatedAt
 
@@ -886,4 +912,41 @@ model ConversationDraftReply {
 
   @@index([conversationId, status, createdAt])
   @@index([workspaceId, status, createdAt])
+}
+
+model OutboundSequence {
+  id                String                 @id @default(cuid())
+  workspaceId       String
+  workspace         ClientWorkspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  campaignId        String
+  campaign          Campaign               @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  whatsappAccountId String?
+  whatsappAccount   WhatsAppAccount?       @relation(fields: [whatsappAccountId], references: [id], onDelete: SetNull)
+  metaTemplateId    String?
+  metaTemplate      MessageTemplate?       @relation(fields: [metaTemplateId], references: [id], onDelete: SetNull)
+  audienceTrack     PipelineAudienceTrack  @default(B2B_BUSINESS)
+  leadId            String?
+  lead              Lead?                  @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  subscriberId      String?
+  subscriber        Subscriber?            @relation(fields: [subscriberId], references: [id], onDelete: SetNull)
+  conversationId    String?
+  conversation      SalesConversation?     @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  contactPhoneE164  String
+  contactName       String?
+  status            OutboundSequenceStatus @default(ACTIVE)
+  maxTouches        Int                    @default(3)
+  touchesSent       Int                    @default(0)
+  nextTouchNumber   Int                    @default(1)
+  nextTouchDueAt    DateTime?
+  lastTouchSentAt   DateTime?
+  stoppedAt         DateTime?
+  stopReason        String?
+  outboundMessages  OutboundMessage[]
+  createdAt         DateTime               @default(now())
+  updatedAt         DateTime               @updatedAt
+
+  @@unique([workspaceId, campaignId, contactPhoneE164])
+  @@index([workspaceId, status, nextTouchDueAt])
+  @@index([status, nextTouchDueAt])
+  @@index([workspaceId, contactPhoneE164, status])
 }

@@ -34,6 +34,8 @@ export async function GET(req: NextRequest) {
           openFlagCount,
           criticalFlagCount,
           pendingDraftCount,
+          activeSequenceCount,
+          repliedHandedOffCount,
           unreadAggregate,
         ] = await Promise.all([
           prisma.salesConversation.count({
@@ -52,6 +54,12 @@ export async function GET(req: NextRequest) {
           prisma.conversationDraftReply.count({
             where: { workspaceId: ws.id, status: 'PENDING_APPROVAL' },
           }),
+          prisma.outboundSequence.count({
+            where: { workspaceId: ws.id, status: 'ACTIVE' },
+          }),
+          prisma.outboundSequence.count({
+            where: { workspaceId: ws.id, status: 'REPLIED_HANDED_OFF' },
+          }),
           prisma.salesConversation.aggregate({
             where: { workspaceId: ws.id },
             _sum: { unreadCount: true },
@@ -64,6 +72,8 @@ export async function GET(req: NextRequest) {
           openFlagCount,
           criticalFlagCount,
           pendingDraftCount,
+          activeSequenceCount,
+          repliedHandedOffCount,
           unreadCount: unreadAggregate._sum.unreadCount ?? 0,
         };
       })

@@ -2,9 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildDefaultPipelineTemplate,
+  buildOutboundMetaBodyVariables,
   buildPipelineAgentPrompts,
   computeCareWindowState,
   computeHighestSeverity,
+  computeNextTouchDueAt,
+  countMetaTemplatePlaceholders,
   DEFAULT_B2B_FLAG_RULES,
   DEFAULT_VIP_FLAG_RULES,
   enforceBoldShortStyle,
@@ -15,15 +18,18 @@ import {
   MAX_WHATSAPP_TEXT_LEN,
   mergeAndDeduplicateFlags,
   renderCustomTemplate,
+  renderOutboundTouchMessage,
   resolveAudienceTrack,
   sanitizeSingleEmoji,
   shouldAutoSendReply,
   validateAlertWebhookUrl,
   validateConversationPatchInput,
+  validateEnrollSequenceInput,
   validateFlagPatchInput,
   validateManualFlagInput,
   validatePipelineTemplateInput,
   validateReplyInput,
+  validateSequenceActionInput,
   validateSimulateInput,
 } from '../pipelineHelpers';
 
@@ -371,4 +377,123 @@ test('new B2B referral and VIP praise flags trigger with expected settings', () 
   assert.ok(praiseFlag);
   assert.equal(praiseFlag.severity, 'LOW');
   assert.equal(praiseFlag.pauseAutomation, false);
+});
+
+test('all 3 outbound touches for both tracks pass bold/short style and token checks', () => {
+  const vars = {
+    contactName: 'Rudo',
+    firstName: 'Rudo',
+    businessName: 'ZimTech',
+    venueName: "PABLO'Z",
+    campaignName: 'Friday Corporate Platters',
+    offer: '15% off platters',
+    ctaLink: 'https://app.creatvatestudio.co.zw/c/pabloz',
+  };
+
+  for (const track of ['B2B_BUSINESS', 'VIP_NFC_DINER'] as const) {
+    const tpl = buildDefaultPipelineTemplate('ws_1', track);
+    assert.equal(tpl.replyMode, 'PASSIVE_FLAG_ONLY');
+
+    for (const touchNumber of [1, 2, 3]) {
+      const rendered = renderOutboundTouchMessage({ template: tpl, touchNumber, variables: vars });
+      const check = inspectReplyStyle(rendered);
+      assert.equal(check.hasAiDashes, false, `${track} touch ${touchNumber} has AI dash: ${rendered}`);
+      assert.equal(check.midTextEmojiCount, 0, `${track} touch ${touchNumber} has mid-text emoji`);
+      assert.equal(check.endsWithSingleEmoji, true, `${track} touch ${touchNumber} missing end emoji`);
+      assert.equal(rendered.includes('{{'), false, `${track} touch ${touchNumber} has raw token`);
+    }
+  }
+});
+
+test('computeNextTouchDueAt, Meta placeholder counting, and PASSIVE_FLAG_ONLY guard work accurately', () => {
+  const baseDate = new Date('2026-12-27T08:00:00.000Z');
+  assert.equal(
+    computeNextTouchDueAt(baseDate, 2, 2, 3).toISOString(),
+    '2026-12-29T08:00:00.000Z'
+  );
+  assert.equal(
+    computeNextTouchDueAt(baseDate, 3, 2, 3).toISOString(),
+    '2026-12-30T08:00:00.000Z'
+  );
+
+  assert.equal(countMetaTemplatePlaceholders('Static approved message'), 0);
+  assert.equal(countMetaTemplatePlaceholders('Hi {{1}}'), 1);
+  assert.equal(countMetaTemplatePlaceholders('Hi {{1}}, {{2}} at {{3}}'), 3);
+
+  const vars0 = buildOutboundMetaBodyVariables({
+    metaTemplateBodyText: 'No placeholders here',
+    contactName: 'Rudo',
+    renderedMessage: 'Hello',
+    campaignName: 'Promo',
+    offer: '15% off',
+    ctaLink: 'https://example.com',
+  });
+  assert.equal(vars0.length, 0);
+
+  const vars2 = buildOutboundMetaBodyVariables({
+    metaTemplateBodyText: 'Hi {{1}}, {{2}}',
+    contactName: 'Rudo',
+    renderedMessage: 'Your invite is live.',
+    campaignName: 'Promo',
+    offer: '15% off',
+    ctaLink: 'https://example.com',
+  });
+  assert.equal(vars2.length, 2);
+  assert.equal(vars2[0], 'Rudo');
+
+  const vars4 = buildOutboundMetaBodyVariables({
+    metaTemplateBodyText: '{{1}} {{2}} {{3}} {{4}}',
+    contactName: 'Rudo',
+    renderedMessage: 'Your invite is live.',
+    campaignName: 'Promo',
+    offer: '15% off',
+    ctaLink: 'https://example.com',
+  });
+  assert.equal(vars4.length, 4);
+
+  // PASSIVE_FLAG_ONLY must ALWAYS block auto-reply even when unflagged & window open
+  const decision = shouldAutoSendReply({
+    replyMode: 'PASSIVE_FLAG_ONLY',
+    conversationAutomationPaused: false,
+    isOptOut: false,
+    anyFlagPausesAutomation: false,
+    autoReplyCount: 0,
+    maxAutoRepliesPerThread: 3,
+    lastAutoReplyAt: null,
+    cooldownSeconds: 0,
+    lastInboundAt: new Date(),
+    replyBody: 'Hello',
+  });
+  assert.equal(decision.allowed, false);
+  assert.match(decision.reasons[0] || '', /PASSIVE_FLAG_ONLY/);
+
+  // Sequence validators
+  assert.equal(validateEnrollSequenceInput({}).ok, false);
+  assert.equal(
+    validateEnrollSequenceInput({
+      campaignId: 'cmp_1',
+      audienceTrack: 'BOTH',
+      metaTemplateId: 'tpl_1',
+      maxTouches: 4,
+    }).ok,
+    false
+  );
+  assert.equal(
+    validateEnrollSequenceInput({
+      campaignId: 'cmp_1',
+      audienceTrack: 'BOTH',
+      metaTemplateId: 'tpl_1',
+      maxTouches: 3,
+    }).ok,
+    true
+  );
+  assert.equal(validateSequenceActionInput({ action: 'PAUSE' }).ok, true);
+  assert.equal(validateSequenceActionInput({ action: 'RESUME' }).ok, true);
+  assert.equal(validateSequenceActionInput({ action: 'STOP' }).ok, true);
+  assert.equal(validateSequenceActionInput({ action: 'DELETE' }).ok, false);
+
+  const tpl = buildDefaultPipelineTemplate('ws_1', 'B2B_BUSINESS');
+  assert.equal(validatePipelineTemplateInput({ ...tpl, touch2DelayDays: 0 }).ok, false);
+  assert.equal(validatePipelineTemplateInput({ ...tpl, touch3DelayDays: 31 }).ok, false);
+  assert.equal(validatePipelineTemplateInput({ ...tpl, touch2DelayDays: 2, touch3DelayDays: 3 }).ok, true);
 });

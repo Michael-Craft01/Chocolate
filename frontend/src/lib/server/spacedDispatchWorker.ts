@@ -6,6 +6,8 @@ import {
   computeRetryBackoffMs,
 } from './pacingHelpers';
 import { sendTemplateMessage, WhatsAppSendError } from './whatsappCloudService';
+import { computeNextTouchDueAt, type PipelineAudienceTrackValue } from './pipelineHelpers';
+import { enqueueDueSequenceFollowUps, getOrDefaultWorkspaceTemplate } from './pipelineAgentService';
 
 interface ClaimedOutboundRow {
   id: string;
@@ -14,6 +16,8 @@ interface ClaimedOutboundRow {
   subscriberId: string | null;
   broadcastId: string | null;
   templateId: string | null;
+  sequenceId: string | null;
+  sequenceTouchNumber: number | null;
   recipientPhoneE164: string;
   messageKind: MessageKindValue;
   templateParams: unknown;
@@ -102,6 +106,8 @@ async function claimNextDueMessage(accountId: string, now: Date): Promise<Claime
       m."subscriberId",
       m."broadcastId",
       m."templateId",
+      m."sequenceId",
+      m."sequenceTouchNumber",
       m."recipientPhoneE164",
       m."messageKind",
       m."templateParams",
@@ -147,6 +153,11 @@ export async function runSpacedDispatchTick(now: Date = new Date()): Promise<Dis
   isTickRunning = true;
   try {
     await recoverStaleSendingMessages(now);
+    try {
+      await enqueueDueSequenceFollowUps(now);
+    } catch (seqErr) {
+      console.error('Failed enqueueing sequence follow-ups:', seqErr instanceof Error ? seqErr.message : seqErr);
+    }
 
     const accounts = await prisma.whatsAppAccount.findMany({
       where: {
@@ -223,6 +234,51 @@ export async function runSpacedDispatchTick(now: Date = new Date()): Promise<Dis
       }
 
       try {
+        // Triple-check stop-on-reply right before sending any Touch 1/2/3 sequence message.
+        if (claimed.sequenceId) {
+          const seq = await prisma.outboundSequence.findUnique({
+            where: { id: claimed.sequenceId },
+            select: { id: true, status: true, createdAt: true, audienceTrack: true },
+          });
+          const hasReply = seq
+            ? await prisma.inboundMessage.findFirst({
+                where: {
+                  workspaceId: claimed.workspaceId,
+                  fromPhoneE164: claimed.recipientPhoneE164,
+                  receivedAt: { gte: seq.createdAt },
+                },
+                select: { id: true },
+              })
+            : null;
+
+          if (!seq || seq.status !== 'ACTIVE' || hasReply) {
+            await prisma.$transaction(async (tx) => {
+              await tx.outboundMessage.update({
+                where: { id: claimed.id },
+                data: {
+                  status: 'CANCELED',
+                  lastError: hasReply
+                    ? 'Lead replied before send; handed off to Meta Business Suite'
+                    : 'Outbound sequence is no longer ACTIVE',
+                },
+              });
+              if (seq && hasReply && seq.status === 'ACTIVE') {
+                await tx.outboundSequence.update({
+                  where: { id: seq.id },
+                  data: {
+                    status: 'REPLIED_HANDED_OFF',
+                    nextTouchDueAt: null,
+                    stoppedAt: now,
+                    stopReason: 'Lead replied before follow-up dispatch',
+                  },
+                });
+              }
+            });
+            summary.skippedReasons.SEQUENCE_STOPPED = (summary.skippedReasons.SEQUENCE_STOPPED ?? 0) + 1;
+            continue;
+          }
+        }
+
         const tplParams = extractTemplateParams(claimed.templateParams);
 
         const sendResult = await sendTemplateMessage({
@@ -262,6 +318,50 @@ export async function runSpacedDispatchTick(now: Date = new Date()): Promise<Dis
               where: { id: claimed.broadcastId },
               data: { sentCount: { increment: 1 } },
             });
+          }
+
+          if (claimed.sequenceId) {
+            const seq = await tx.outboundSequence.findUnique({
+              where: { id: claimed.sequenceId },
+              select: { id: true, status: true, maxTouches: true, touchesSent: true, audienceTrack: true },
+            });
+            if (seq && seq.status === 'ACTIVE') {
+              const nextSent = seq.touchesSent + 1;
+              if (nextSent >= seq.maxTouches) {
+                await tx.outboundSequence.update({
+                  where: { id: seq.id },
+                  data: {
+                    touchesSent: nextSent,
+                    lastTouchSentAt: now,
+                    nextTouchDueAt: null,
+                    status: 'COMPLETED',
+                    stoppedAt: now,
+                    stopReason: `Completed ${nextSent}/${seq.maxTouches} outbound touches`,
+                  },
+                });
+              } else {
+                const trackTpl = await getOrDefaultWorkspaceTemplate(
+                  claimed.workspaceId,
+                  seq.audienceTrack as PipelineAudienceTrackValue
+                );
+                const nextTouchNum = nextSent + 1;
+                const dueAt = computeNextTouchDueAt(
+                  now,
+                  nextTouchNum,
+                  trackTpl.touch2DelayDays,
+                  trackTpl.touch3DelayDays
+                );
+                await tx.outboundSequence.update({
+                  where: { id: seq.id },
+                  data: {
+                    touchesSent: nextSent,
+                    nextTouchNumber: nextTouchNum,
+                    lastTouchSentAt: now,
+                    nextTouchDueAt: dueAt,
+                  },
+                });
+              }
+            }
           }
         });
 
