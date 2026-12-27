@@ -57,18 +57,20 @@ test('extractFeaturedDishNames prioritizes featured items with fallback', () => 
   );
 });
 
-test('hydrateCampaignFromWorkspace populates every playbook from ClientWorkspace', () => {
+test('hydrateCampaignFromWorkspace populates every playbook from ClientWorkspace without QR microsite links', () => {
   for (const playbook of CAMPAIGN_PLAYBOOKS) {
     const payload = hydrateCampaignFromWorkspace(playbook.id, SAMPLE_WORKSPACE);
     assert.equal(payload.workspaceId, 'ws_pabloz');
     assert.equal(payload.companyName, "PABLO'Z");
-    assert.equal(payload.ctaLink, 'https://app.creatvatestudio.co.zw/c/pabloz-vip');
+    assert.equal(payload.ctaLink, null);
     assert.equal(payload.targetCountry, 'ZW');
     assert.equal(payload.audienceSource, playbook.defaultAudience);
     assert.ok(payload.locations.includes('Harare'));
     assert.ok(payload.industries.length > 0);
     assert.ok(payload.productDescription.includes("PABLO'Z"));
     assert.ok(!payload.productDescription.includes('{{'));
+    assert.ok(!payload.productDescription.includes('/c/'));
+    assert.ok(!payload.productDescription.includes(SAMPLE_WORKSPACE.primaryQrUrl!));
   }
 });
 
@@ -86,12 +88,14 @@ test('hydrateCampaignFromWorkspace interpolates featured dishes, perks, events, 
     locations: ['Avondale', 'Belgravia'],
     senderName: 'Michael Ragu',
     senderRole: 'Account Lead',
+    ctaLink: 'https://pabloz.co.zw/menu',
   });
   assert.equal(custom.name, 'Custom Q1 Lunch Drive');
   assert.equal(custom.audienceSource, 'BOTH');
   assert.deepEqual(custom.locations, ['Avondale', 'Belgravia']);
   assert.equal(custom.senderName, 'Michael Ragu');
   assert.equal(custom.senderRole, 'Account Lead');
+  assert.equal(custom.ctaLink, 'https://pabloz.co.zw/menu');
 
   assert.equal(getPlaybookById('does-not-exist'), null);
 });

@@ -391,34 +391,52 @@ export default function CampaignsPage() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {c.workspaceId &&
-                    (c.audienceSource === "VIP_ONLY" || c.audienceSource === "BOTH") && (
+                  {c.audienceSource === "VIP_ONLY" ? (
+                    <Button
+                      type="button"
+                      size="xs"
+                      onClick={() => handleDispatchVip(c.id)}
+                      disabled={dispatchingVip === c.id || !c.workspaceId}
+                      className="btn-brand h-8 rounded-full px-3.5 text-[11px] font-semibold"
+                    >
+                      {dispatchingVip === c.id ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Zap className="h-3 w-3" />
+                      )}
+                      <span>{dispatchingVip === c.id ? "Queuing..." : "Queue VIP"}</span>
+                    </Button>
+                  ) : (
+                    <>
+                      {c.workspaceId && c.audienceSource === "BOTH" && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="xs"
+                          onClick={() => handleDispatchVip(c.id)}
+                          disabled={dispatchingVip === c.id}
+                          className="h-8 rounded-full px-3 bg-background/60 shadow-none text-[11px]"
+                        >
+                          {dispatchingVip === c.id ? "Queuing..." : "Queue VIP"}
+                        </Button>
+                      )}
+
                       <Button
                         type="button"
-                        variant="outline"
                         size="xs"
-                        onClick={() => handleDispatchVip(c.id)}
-                        disabled={dispatchingVip === c.id}
-                        className="h-8 rounded-full px-3 bg-background/60 shadow-none text-[11px]"
+                        onClick={() => handleRunCycle(c.id)}
+                        disabled={triggering === c.id || c.status !== "ACTIVE"}
+                        className="btn-brand h-8 rounded-full px-3.5 text-[11px] font-semibold"
                       >
-                        {dispatchingVip === c.id ? "Queuing..." : "Queue VIP"}
+                        {triggering === c.id ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <Zap className="h-3 w-3" />
+                        )}
+                        <span>Run</span>
                       </Button>
-                    )}
-
-                  <Button
-                    type="button"
-                    size="xs"
-                    onClick={() => handleRunCycle(c.id)}
-                    disabled={triggering === c.id || c.status !== "ACTIVE"}
-                    className="btn-brand h-8 rounded-full px-3.5 text-[11px] font-semibold"
-                  >
-                    {triggering === c.id ? (
-                      <Loader2 className="h-3 w-3 animate-spin" />
-                    ) : (
-                      <Zap className="h-3 w-3" />
-                    )}
-                    <span>Run</span>
-                  </Button>
+                    </>
+                  )}
 
                   <Button
                     type="button"

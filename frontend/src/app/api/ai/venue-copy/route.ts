@@ -7,16 +7,25 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
 
-type CopyKind = 'tagline' | 'dish_description' | 'event_description' | 'perk_description';
+type CopyKind =
+  | 'tagline'
+  | 'dish_description'
+  | 'event_description'
+  | 'perk_description'
+  | 'campaign_offer';
 
 const ALLOWED_KINDS = new Set<CopyKind>([
   'tagline',
   'dish_description',
   'event_description',
   'perk_description',
+  'campaign_offer',
 ]);
 
-function cleanPlainText(raw: string): string {
+const ALLOWED_AUDIENCES = new Set(['DISCOVERY_ONLY', 'VIP_ONLY', 'BOTH']);
+const ALLOWED_TONES = new Set(['PROFESSIONAL', 'DIRECT', 'FRIENDLY', 'EDUCATIONAL']);
+
+function cleanPlainText(raw: string, maxLen = 300): string {
   return raw
     .replace(/<thought>[\s\S]*?<\/thought>/gi, '')
     .replace(/<thinking>[\s\S]*?<\/thinking>/gi, '')
@@ -28,7 +37,7 @@ function cleanPlainText(raw: string): string {
     .replace(/^["'`]+|["'`]+$/g, '')
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, 300);
+    .slice(0, maxLen);
 }
 
 interface AiErrorInfo {
@@ -67,11 +76,23 @@ function buildInstruction(input: {
   sectionTitle?: string;
   dateLabel?: string;
   draft?: string;
+  audience?: string;
+  tone?: string;
 }): string {
   const ctx: string[] = [`Venue: ${input.venueName}`];
   if (input.sectionTitle) ctx.push(`Category: ${input.sectionTitle}`);
   if (input.title) ctx.push(`Title: ${input.title}`);
   if (input.dateLabel) ctx.push(`Date/Time: ${input.dateLabel}`);
+  if (input.audience) {
+    const audienceLabel =
+      input.audience === 'VIP_ONLY'
+        ? 'Opted-in VIP Club diners'
+        : input.audience === 'BOTH'
+          ? 'Nearby local businesses and opted-in VIP Club diners'
+          : 'Nearby local businesses (B2B group orders and events)';
+    ctx.push(`Audience: ${audienceLabel}`);
+  }
+  if (input.tone) ctx.push(`Tone: ${input.tone}`);
   if (input.draft) ctx.push(`Rough draft: ${input.draft}`);
 
   switch (input.kind) {
@@ -83,6 +104,8 @@ function buildInstruction(input: {
       return `${ctx.join('\n')}\n\nWrite ONE punchy promo description for this venue event or special (1 to 2 short sentences, max 200 characters). Plain text only, no quotes, no emojis, no markdown.`;
     case 'perk_description':
       return `${ctx.join('\n')}\n\nWrite ONE short, inviting description for joining the venue's VIP Club to claim this perk (max 160 characters). Plain text only, no quotes, no emojis, no markdown.`;
+    case 'campaign_offer':
+      return `${ctx.join('\n')}\n\nWrite a sharp, persuasive 2 to 3 sentence WhatsApp outreach offer (max 360 characters) for this venue incorporating the title, draft details, audience, and tone. Plain text only, no quotes, no markdown, no hashtags, no emojis, and do NOT invent or include any URLs or links.`;
   }
 }
 
@@ -123,7 +146,14 @@ export async function POST(req: NextRequest) {
     typeof body.sectionTitle === 'string' ? body.sectionTitle.trim().slice(0, 80) : undefined;
   const dateLabel =
     typeof body.dateLabel === 'string' ? body.dateLabel.trim().slice(0, 80) : undefined;
-  const draft = typeof body.draft === 'string' ? body.draft.trim().slice(0, 300) : undefined;
+  const draft =
+    typeof body.draft === 'string'
+      ? body.draft.trim().slice(0, kind === 'campaign_offer' ? 1000 : 300)
+      : undefined;
+  const rawAudience = typeof body.audience === 'string' ? body.audience.trim().toUpperCase() : '';
+  const audience = ALLOWED_AUDIENCES.has(rawAudience) ? rawAudience : undefined;
+  const rawTone = typeof body.tone === 'string' ? body.tone.trim().toUpperCase() : '';
+  const tone = ALLOWED_TONES.has(rawTone) ? rawTone : undefined;
 
   if (kind !== 'tagline' && !title && !draft) {
     return NextResponse.json(
@@ -147,7 +177,16 @@ export async function POST(req: NextRequest) {
     maxRetries: 0,
   });
 
-  const instruction = buildInstruction({ kind, venueName, title, sectionTitle, dateLabel, draft });
+  const instruction = buildInstruction({
+    kind,
+    venueName,
+    title,
+    sectionTitle,
+    dateLabel,
+    draft,
+    audience,
+    tone,
+  });
   const deadline = Date.now() + 26_000;
   let lastError: AiErrorInfo | null = null;
   let hadEmptyResponse = false;
@@ -188,7 +227,10 @@ export async function POST(req: NextRequest) {
         { timeout: Math.min(12_000, remainingMs) }
       );
 
-      const text = cleanPlainText(response.choices[0]?.message?.content ?? '');
+      const text = cleanPlainText(
+        response.choices[0]?.message?.content ?? '',
+        kind === 'campaign_offer' ? 500 : 300
+      );
       if (text) {
         return NextResponse.json({ text, model });
       }

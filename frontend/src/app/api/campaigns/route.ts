@@ -2,9 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import type { BusinessSize, CampaignAudienceSource, OutreachTone, Prisma } from '@prisma/client';
 import prisma from '@/lib/prisma';
 import { loadAuthorizedWorkspace, requireAuth } from '@/lib/server/auth';
-import { getFrontendBaseUrl, readJsonObject } from '@/lib/server/http';
+import { readJsonObject } from '@/lib/server/http';
 import { normalizeStoredMicrosite } from '@/lib/server/microsite';
-import { buildPublicOptInUrl } from '@/lib/server/qrHelpers';
 import {
   getPlaybookById,
   hydrateCampaignFromWorkspace,
@@ -162,12 +161,6 @@ export async function POST(req: NextRequest) {
           countryCode: true,
           defaultPerkTitle: true,
           micrositeConfig: true,
-          qrCodes: {
-            where: { isActive: true },
-            orderBy: { createdAt: 'desc' },
-            take: 1,
-            select: { code: true },
-          },
         },
       });
 
@@ -175,8 +168,6 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: 'Workspace not found' }, { status: 404 });
       }
 
-      const baseUrl = getFrontendBaseUrl(req);
-      const primaryQrCode = wsFull.qrCodes[0]?.code ?? null;
       const microsite = normalizeStoredMicrosite(wsFull.micrositeConfig);
 
       const overrides: CampaignHydrationOverrides = {
@@ -216,7 +207,7 @@ export async function POST(req: NextRequest) {
           industry: wsFull.industry,
           countryCode: wsFull.countryCode,
           defaultPerkTitle: wsFull.defaultPerkTitle,
-          primaryQrUrl: primaryQrCode ? buildPublicOptInUrl(baseUrl, primaryQrCode) : null,
+          primaryQrUrl: null,
           microsite,
         },
         overrides

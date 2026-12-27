@@ -401,7 +401,7 @@ export async function triggerEngineCycle() {
 
     try {
         const activeCampaigns = await prisma.campaign.findMany({
-            where: { status: 'ACTIVE' },
+            where: { status: 'ACTIVE', audienceSource: { not: 'VIP_ONLY' } },
             include: { user: true, workspace: { select: { id: true, dailyLeadLimit: true, leadsPerCycle: true } } }
         });
 
@@ -511,6 +511,14 @@ export async function runCampaignCycle(cycleRunId: string) {
         return prisma.cycleRun.update({
             where: { id: cycleRunId },
             data: { status: 'FAILED', failureReason: 'Campaign is not active', completedAt: new Date() }
+        });
+    }
+
+    if (campaign.audienceSource === 'VIP_ONLY') {
+        logger.info({ cycleRunId, campaignId: campaign.id }, '[CYCLE] VIP_ONLY campaign — skipping B2B discovery');
+        return prisma.cycleRun.update({
+            where: { id: cycleRunId },
+            data: { status: 'COMPLETED', leadsFound: 0, completedAt: new Date() }
         });
     }
 

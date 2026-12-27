@@ -52,6 +52,13 @@ export async function POST(
     const campaign = await prisma.campaign.findFirst({ where: { id, userId: user.id } });
     if (!campaign) return NextResponse.json({ error: 'Campaign not found' }, { status: 404 });
 
+    if (campaign.audienceSource === 'VIP_ONLY') {
+      return NextResponse.json(
+        { error: 'VIP Club only campaigns do not use B2B lead discovery. Use Queue VIP instead.' },
+        { status: 400 }
+      );
+    }
+
     const dbUser = await prisma.user.findUnique({ where: { id: user.id } });
     if (!dbUser) return NextResponse.json({ error: 'User not found' }, { status: 404 });
 

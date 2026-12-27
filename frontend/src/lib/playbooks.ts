@@ -100,7 +100,7 @@ export const CAMPAIGN_PLAYBOOKS: readonly CampaignPlaybook[] = [
     campaignNameSuffix: 'Corporate Lunch & Platters',
     defaultProductName: 'Weekday Corporate Lunch & Platters',
     defaultProductDescription:
-      '{{name}} serves reliable weekday team lunches and executive sharing platters{{highlights}}.{{tagline}} Easy pre-order and menu preview via {{cta}}.',
+      '{{name}} serves reliable weekday team lunches and executive sharing platters{{highlights}}.{{tagline}} Reply to pre-order or arrange a team drop.',
     defaultTargetPainPoints:
       'Slow lunch turnaround for busy teams, inconsistent catering quality, limited nearby group dining options for meetings and Fridays.',
     defaultIndustries: ['Corporate Offices', 'Banks', 'Law Firms', 'Medical Clinics', 'NGOs'],
@@ -118,7 +118,7 @@ export const CAMPAIGN_PLAYBOOKS: readonly CampaignPlaybook[] = [
     campaignNameSuffix: 'Private Dining & Events',
     defaultProductName: 'Private Dining & Group Hosting',
     defaultProductDescription:
-      'Book private tables, executive dinners, and hosted group events at {{name}}{{highlights}}.{{tagline}} Explore the menu and reserve via {{cta}}.',
+      'Book private tables, executive dinners, and hosted group events at {{name}}{{highlights}}.{{tagline}} Reply to check availability and reserve.',
     defaultTargetPainPoints:
       'Difficulty finding polished, dependable venues for corporate dinners, visiting executives, celebrations, and hosted client nights.',
     defaultIndustries: ['Hotels', 'Embassies', 'Event Planners', 'Corporate Offices', 'Travel Agencies'],
@@ -136,7 +136,7 @@ export const CAMPAIGN_PLAYBOOKS: readonly CampaignPlaybook[] = [
     campaignNameSuffix: 'Midweek VIP Flash',
     defaultProductName: 'Midweek VIP Table Offer',
     defaultProductDescription:
-      'Exclusive midweek invite for {{name}} VIP Club guests{{perk}}{{highlights}}. Show your digital pass or browse specials at {{cta}}.',
+      'Exclusive midweek invite for {{name}} VIP Club guests{{perk}}{{highlights}}. Show your VIP pass on arrival or reply to book your table.',
     defaultTargetPainPoints:
       'Quiet Tuesday and Wednesday dining traffic needing repeat visits from opted-in local guests.',
     defaultIndustries: ['VIP Club Diners'],
@@ -154,7 +154,7 @@ export const CAMPAIGN_PLAYBOOKS: readonly CampaignPlaybook[] = [
     campaignNameSuffix: 'Menu & Weekend Drop',
     defaultProductName: 'Featured Menu & Weekend Specials',
     defaultProductDescription:
-      'New highlights are live at {{name}}{{highlights}}{{event}}.{{tagline}} Preview dishes and claim your table via {{cta}}.',
+      'New highlights are live at {{name}}{{highlights}}{{event}}.{{tagline}} Reply to reserve your table or pre-order.',
     defaultTargetPainPoints:
       'Low awareness of new menu additions and upcoming weekend nights among nearby teams and repeat guests.',
     defaultIndustries: ['Corporate Offices', 'Gyms', 'Salons', 'Hotels', 'Coworking Spaces'],
@@ -172,7 +172,7 @@ export const CAMPAIGN_PLAYBOOKS: readonly CampaignPlaybook[] = [
     campaignNameSuffix: 'Corporate Catering',
     defaultProductName: 'Recurring Catering & Event Trays',
     defaultProductDescription:
-      'Scheduled catering trays and dependable event supply from {{name}}{{highlights}}.{{tagline}} View our dishes and enquire via {{cta}}.',
+      'Scheduled catering trays and dependable event supply from {{name}}{{highlights}}.{{tagline}} Reply to request menu options and pricing.',
     defaultTargetPainPoints:
       'Unreliable catering delivery, lack of menu variety for multi-day workshops, and high stress coordinating recurring staff meals.',
     defaultIndustries: ['Conference Centers', 'Schools', 'Hospitals', 'Corporate Offices', 'Banks'],
@@ -183,14 +183,14 @@ export const CAMPAIGN_PLAYBOOKS: readonly CampaignPlaybook[] = [
     id: 'custom',
     title: 'Custom Campaign',
     shortDescription:
-      'Start pre-filled with this client’s name, address, menu highlights, and QR microsite link, then edit freely.',
+      'Start pre-filled with this client’s name, address, and menu highlights, then edit freely.',
     defaultAudience: 'DISCOVERY_ONLY',
     defaultTone: 'PROFESSIONAL',
     defaultBusinessSize: 'ANY',
     campaignNameSuffix: 'Custom Outreach',
     defaultProductName: 'Featured Dining & Offers',
     defaultProductDescription:
-      'Tailored outreach for {{name}}{{highlights}}.{{tagline}} Browse the live menu and connect via {{cta}}.',
+      'Tailored outreach for {{name}}{{highlights}}.{{tagline}} Reply to reserve your table or enquire.',
     defaultTargetPainPoints:
       'Filling tables consistently and converting nearby businesses and repeat guests.',
     defaultIndustries: ['Corporate Offices', 'Hotels'],
@@ -322,11 +322,9 @@ export function hydrateCampaignFromWorkspace(
   const featuredDishes = extractFeaturedDishNames(workspace.microsite?.menuSections, 3);
   const firstEvent = workspace.microsite?.events?.find((ev) => ev?.title?.trim());
   const ctaLink =
-    overrides.ctaLink !== undefined
-      ? overrides.ctaLink && overrides.ctaLink.trim()
-        ? overrides.ctaLink.trim().slice(0, 500)
-        : null
-      : workspace.primaryQrUrl || null;
+    overrides.ctaLink && overrides.ctaLink.trim()
+      ? overrides.ctaLink.trim().slice(0, 500)
+      : null;
 
   const taglineText = workspace.microsite?.tagline?.trim();
   const perkText = workspace.defaultPerkTitle?.trim();
@@ -340,7 +338,6 @@ export function hydrateCampaignFromWorkspace(
     event: firstEvent?.title?.trim()
       ? ` — upcoming: ${firstEvent.title.trim()}${firstEvent.dateLabel?.trim() ? ` (${firstEvent.dateLabel.trim()})` : ''}`
       : '',
-    cta: ctaLink || `${workspace.name.trim()} digital menu`,
   };
 
   const name = (overrides.name?.trim() || `${workspace.name.trim()} — ${playbook.campaignNameSuffix}`).slice(0, 120);

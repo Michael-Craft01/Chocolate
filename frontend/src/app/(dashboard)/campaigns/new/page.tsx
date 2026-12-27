@@ -3,7 +3,15 @@
 import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, ChevronDown, ChevronUp, Loader2, Search, Check } from "lucide-react";
+import {
+  ArrowLeft,
+  ChevronDown,
+  ChevronUp,
+  Loader2,
+  Search,
+  Check,
+  Sparkles,
+} from "lucide-react";
 import { toast } from "sonner";
 import { sameOriginJson } from "@/lib/api";
 import {
@@ -82,9 +90,11 @@ function NewCampaignLauncher() {
   const [playbookId, setPlaybookId] = useState(
     CAMPAIGN_PLAYBOOKS.some((p) => p.id === preselectedPlaybookId)
       ? preselectedPlaybookId
-      : CAMPAIGN_PLAYBOOKS[0]!.id
+      : "custom"
   );
   const [audienceOverride, setAudienceOverride] = useState<PlaybookAudience | null>(null);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [aiWriting, setAiWriting] = useState(false);
 
   const [selectedDetail, setSelectedDetail] = useState<WorkspaceDetailForHydration | null>(null);
   const [selectedMicrosite, setSelectedMicrosite] = useState<MicrositeResponse["microsite"] | null>(
@@ -189,8 +199,7 @@ function NewCampaignLauncher() {
         industry: selectedDetail?.industry || selectedSummaryRow.industry,
         countryCode: selectedDetail?.countryCode || selectedSummaryRow.countryCode,
         defaultPerkTitle: selectedDetail?.defaultPerkTitle ?? null,
-        primaryQrUrl:
-          selectedDetail?.primaryQr?.publicUrl || selectedSummaryRow.primaryQr?.publicUrl || null,
+        primaryQrUrl: null,
         microsite: selectedMicrosite,
       },
       {
@@ -240,6 +249,74 @@ function NewCampaignLauncher() {
     );
   };
 
+  const applyTemplatePreset = (presetId: string) => {
+    const preset = CAMPAIGN_PLAYBOOKS.find((p) => p.id === presetId);
+    if (!preset) return;
+    setPlaybookId(preset.id);
+    setAudienceOverride(null);
+    setCustomProductName(preset.defaultProductName);
+    setCustomIndustries(preset.defaultIndustries.join(", "));
+    setCustomPainPoints(preset.defaultTargetPainPoints);
+
+    if (!bulkMode && selectedSummaryRow) {
+      const hydrated = hydrateCampaignFromWorkspace(preset.id, {
+        id: selectedSummaryRow.id,
+        name: selectedDetail?.name || selectedSummaryRow.name,
+        slug: selectedDetail?.slug || selectedSummaryRow.slug,
+        industry: selectedDetail?.industry || selectedSummaryRow.industry,
+        countryCode: selectedDetail?.countryCode || selectedSummaryRow.countryCode,
+        defaultPerkTitle: selectedDetail?.defaultPerkTitle ?? null,
+        primaryQrUrl: null,
+        microsite: selectedMicrosite,
+      });
+      setCustomProductDescription(hydrated.productDescription);
+    } else {
+      setCustomProductDescription("");
+    }
+    setTemplatesOpen(false);
+  };
+
+  const handleAiWriteOffer = async () => {
+    const venueName = bulkMode
+      ? workspaces.find((w) => bulkSelectedIds.includes(w.id))?.name || "Our Venue"
+      : selectedDetail?.name || selectedSummaryRow?.name || "";
+
+    if (!venueName) {
+      toast.error("Select a client first so AI can tailor the offer.");
+      return;
+    }
+
+    const title = customProductName.trim() || customName.trim();
+    const draft = customProductDescription.trim();
+    if (!title && !draft) {
+      toast.error("Enter an offer title or rough details first.");
+      return;
+    }
+
+    setAiWriting(true);
+    try {
+      const res = await sameOriginJson<{ text?: string }>("/api/ai/venue-copy", {
+        method: "POST",
+        body: JSON.stringify({
+          kind: "campaign_offer",
+          venueName,
+          title: title || undefined,
+          draft: draft || undefined,
+          audience: effectiveAudience,
+          tone: customTone || undefined,
+        }),
+      });
+      if (res.text) {
+        setCustomProductDescription(res.text);
+        toast.success("Offer polished with AI.");
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "AI write failed.");
+    } finally {
+      setAiWriting(false);
+    }
+  };
+
   const handleLaunch = async () => {
     const parsedLocations = customLocations.split(",").map((s) => s.trim()).filter(Boolean);
     const parsedIndustries = customIndustries.split(",").map((s) => s.trim()).filter(Boolean);
@@ -286,7 +363,7 @@ function NewCampaignLauncher() {
           toast.error("Select a client first.");
           return;
         }
-        await sameOriginJson("/api/campaigns", {
+        const created = await sameOriginJson<{ id?: string }>("/api/campaigns", {
           method: "POST",
           body: JSON.stringify({
             workspaceId: selectedWorkspaceId,
@@ -297,7 +374,35 @@ function NewCampaignLauncher() {
             ...overrides,
           }),
         });
-        toast.success("Campaign launched.");
+
+        if (effectiveAudience === "VIP_ONLY" && created?.id) {
+          try {
+            const vipRes = await sameOriginJson<{
+              queuedCount?: number;
+              pendingApprovalCount?: number;
+            }>(`/api/campaigns/${encodeURIComponent(created.id)}/dispatch-vip`, {
+              method: "POST",
+            });
+            const queued = vipRes.queuedCount ?? 0;
+            const pending = vipRes.pendingApprovalCount ?? 0;
+            if (queued > 0 || pending > 0) {
+              toast.success(
+                `VIP campaign launched. Queued ${queued}${pending > 0 ? `, ${pending} pending approval` : ""}.`
+              );
+            } else {
+              toast.success("Campaign launched. Add opted-in VIPs to queue messages.");
+            }
+          } catch (vipErr) {
+            toast.success("VIP campaign launched.");
+            toast.error(
+              vipErr instanceof Error
+                ? `Auto-queue skipped: ${vipErr.message}`
+                : "Could not auto-queue VIP subscribers yet."
+            );
+          }
+        } else {
+          toast.success("Campaign launched.");
+        }
         router.push(preselectedWorkspaceId ? `/clients/${selectedWorkspaceId}` : "/campaigns");
       }
     } catch (err) {
@@ -339,7 +444,7 @@ function NewCampaignLauncher() {
             <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-foreground text-background text-[10px] font-bold">
               2
             </span>
-            <span>Playbook</span>
+            <span>Offer</span>
             <span className="w-6 h-px bg-border" />
             <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#EA580C] text-white text-[10px] font-bold">
               3
@@ -458,73 +563,163 @@ function NewCampaignLauncher() {
               </div>
             </section>
 
-            {/* Step 2: Playbook & Audience */}
+            {/* Step 2: Audience & Offer */}
             <section className="surface-card p-6 flex flex-col gap-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
                   <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-foreground text-background text-[11px] font-bold">
                     2
                   </span>
-                  <h2 className="text-[15px] font-semibold text-foreground">Choose Playbook</h2>
+                  <h2 className="text-[15px] font-semibold text-foreground">Audience &amp; Offer</h2>
                 </div>
-                <Tabs
-                  value={effectiveAudience}
-                  onValueChange={(v) => setAudienceOverride(v as PlaybookAudience)}
-                >
-                  <TabsList className="h-8 rounded-full p-0.5">
-                    <TabsTrigger value="DISCOVERY_ONLY" className="rounded-full px-3 text-xs data-[state=active]:bg-foreground data-[state=active]:text-background">
-                      B2B
-                    </TabsTrigger>
-                    <TabsTrigger value="VIP_ONLY" className="rounded-full px-3 text-xs data-[state=active]:bg-foreground data-[state=active]:text-background">
-                      VIP
-                    </TabsTrigger>
-                    <TabsTrigger value="BOTH" className="rounded-full px-3 text-xs data-[state=active]:bg-foreground data-[state=active]:text-background">
-                      Both
-                    </TabsTrigger>
-                  </TabsList>
-                </Tabs>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Tabs
+                    value={effectiveAudience}
+                    onValueChange={(v) => setAudienceOverride(v as PlaybookAudience)}
+                  >
+                    <TabsList className="h-8 rounded-full p-0.5">
+                      <TabsTrigger value="DISCOVERY_ONLY" className="rounded-full px-3 text-xs data-[state=active]:bg-foreground data-[state=active]:text-background">
+                        B2B
+                      </TabsTrigger>
+                      <TabsTrigger value="VIP_ONLY" className="rounded-full px-3 text-xs data-[state=active]:bg-foreground data-[state=active]:text-background">
+                        VIP
+                      </TabsTrigger>
+                      <TabsTrigger value="BOTH" className="rounded-full px-3 text-xs data-[state=active]:bg-foreground data-[state=active]:text-background">
+                        Both
+                      </TabsTrigger>
+                    </TabsList>
+                  </Tabs>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setTemplatesOpen((prev) => !prev)}
+                    className="h-8 rounded-full px-3 shadow-none text-xs"
+                  >
+                    <span>Templates</span>
+                    {templatesOpen ? (
+                      <ChevronUp className="h-3.5 w-3.5" />
+                    ) : (
+                      <ChevronDown className="h-3.5 w-3.5" />
+                    )}
+                  </Button>
+                </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {CAMPAIGN_PLAYBOOKS.map((pb) => {
-                  const selected = pb.id === playbookId;
-                  return (
-                    <button
-                      key={pb.id}
+              {templatesOpen && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pb-1">
+                  {CAMPAIGN_PLAYBOOKS.map((pb) => {
+                    const selected = pb.id === playbookId;
+                    return (
+                      <button
+                        key={pb.id}
+                        type="button"
+                        onClick={() => applyTemplatePreset(pb.id)}
+                        className={`rounded-xl p-3.5 text-left transition-all cursor-pointer border-2 space-y-1 ${
+                          selected
+                            ? "border-foreground bg-card shadow-sm"
+                            : "border-border/60 bg-background/40 hover:border-foreground/30"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-foreground">{pb.title}</span>
+                          <Badge variant="secondary" className="rounded-full text-[10px] shrink-0">
+                            {audienceBadgeLabel(pb.defaultAudience)}
+                          </Badge>
+                        </div>
+                        <p className="text-[11px] text-muted-foreground leading-relaxed line-clamp-2">
+                          {pb.shortDescription}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                {!bulkMode && (
+                  <div className="flex flex-col gap-1.5 sm:col-span-2">
+                    <Label className="text-xs text-muted-foreground">Campaign Name</Label>
+                    <Input
+                      value={customName}
+                      onChange={(e) => setCustomName(e.target.value)}
+                      placeholder={previewPayload?.name || "Auto-generated"}
+                      className="rounded-xl bg-background/60 shadow-none"
+                    />
+                  </div>
+                )}
+
+                <div className="flex flex-col gap-1.5 sm:col-span-2">
+                  <Label className="text-xs text-muted-foreground">Offer Title</Label>
+                  <Input
+                    value={customProductName}
+                    onChange={(e) => setCustomProductName(e.target.value)}
+                    placeholder="e.g. Friday Grill & Platter Special"
+                    className="rounded-xl bg-background/60 shadow-none"
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1.5 sm:col-span-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <Label className="text-xs text-muted-foreground">Offer / Message Details</Label>
+                    <Button
                       type="button"
-                      onClick={() => {
-                        setPlaybookId(pb.id);
-                        setAudienceOverride(null);
-                      }}
-                      className={`rounded-xl p-4 text-left transition-all cursor-pointer border-2 space-y-1.5 ${
-                        selected
-                          ? "border-foreground bg-card shadow-sm"
-                          : "border-border/60 bg-background/40 hover:border-foreground/30"
-                      }`}
+                      variant="outline"
+                      size="xs"
+                      disabled={aiWriting}
+                      onClick={handleAiWriteOffer}
+                      className="h-7 rounded-full px-3 text-[11px] shadow-none"
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-sm font-semibold text-foreground">{pb.title}</span>
-                        <Badge variant="secondary" className="rounded-full text-[10px] shrink-0">
-                          {audienceBadgeLabel(pb.defaultAudience)}
-                        </Badge>
-                      </div>
-                      <p className="text-xs text-muted-foreground leading-relaxed line-clamp-2">
-                        {pb.shortDescription}
-                      </p>
-                    </button>
-                  );
-                })}
+                      {aiWriting ? (
+                        <Loader2 className="h-3 w-3 animate-spin text-primary" />
+                      ) : (
+                        <Sparkles className="h-3 w-3 text-primary" />
+                      )}
+                      <span>{aiWriting ? "Writing..." : "AI Write"}</span>
+                    </Button>
+                  </div>
+                  <Textarea
+                    rows={3}
+                    value={customProductDescription}
+                    onChange={(e) => setCustomProductDescription(e.target.value)}
+                    placeholder="Write what you are offering, who it is for, and what they should do. Click AI Write to polish it."
+                    className="rounded-xl bg-background/60 shadow-none"
+                  />
+                </div>
+
+                {effectiveAudience !== "VIP_ONLY" && (
+                  <>
+                    <div className="flex flex-col gap-1.5">
+                      <Label className="text-xs text-muted-foreground">Locations</Label>
+                      <Input
+                        value={customLocations}
+                        onChange={(e) => setCustomLocations(e.target.value)}
+                        placeholder={previewPayload?.locations.join(", ") || "Harare"}
+                        className="rounded-xl bg-background/60 shadow-none"
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1.5">
+                      <Label className="text-xs text-muted-foreground">Target Industries</Label>
+                      <Input
+                        value={customIndustries}
+                        onChange={(e) => setCustomIndustries(e.target.value)}
+                        placeholder={activePlaybook.defaultIndustries.join(", ")}
+                        className="rounded-xl bg-background/60 shadow-none"
+                      />
+                    </div>
+                  </>
+                )}
               </div>
             </section>
 
-            {/* Step 3: Optional Overrides */}
+            {/* Step 3: Optional Settings */}
             <section className="surface-card p-6 flex flex-col gap-4">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
                   <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-muted text-foreground text-[11px] font-bold">
                     3
                   </span>
-                  <h2 className="text-[15px] font-semibold text-foreground">Optional Overrides</h2>
+                  <h2 className="text-[15px] font-semibold text-foreground">Optional Settings</h2>
                 </div>
                 <Button
                   type="button"
@@ -544,54 +739,6 @@ function NewCampaignLauncher() {
 
               {customizeOpen && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                  {!bulkMode && (
-                    <div className="flex flex-col gap-1.5 sm:col-span-2">
-                      <Label className="text-xs text-muted-foreground">Campaign Name</Label>
-                      <Input
-                        value={customName}
-                        onChange={(e) => setCustomName(e.target.value)}
-                        placeholder={previewPayload?.name || "Auto-generated"}
-                        className="rounded-xl bg-background/60 shadow-none"
-                      />
-                    </div>
-                  )}
-                  <div className="flex flex-col gap-1.5">
-                    <Label className="text-xs text-muted-foreground">Locations</Label>
-                    <Input
-                      value={customLocations}
-                      onChange={(e) => setCustomLocations(e.target.value)}
-                      placeholder={previewPayload?.locations.join(", ") || "Harare"}
-                      className="rounded-xl bg-background/60 shadow-none"
-                    />
-                  </div>
-                  <div className="flex flex-col gap-1.5">
-                    <Label className="text-xs text-muted-foreground">Industries</Label>
-                    <Input
-                      value={customIndustries}
-                      onChange={(e) => setCustomIndustries(e.target.value)}
-                      placeholder={activePlaybook.defaultIndustries.join(", ")}
-                      className="rounded-xl bg-background/60 shadow-none"
-                    />
-                  </div>
-                  <div className="flex flex-col gap-1.5 sm:col-span-2">
-                    <Label className="text-xs text-muted-foreground">Offer Name</Label>
-                    <Input
-                      value={customProductName}
-                      onChange={(e) => setCustomProductName(e.target.value)}
-                      placeholder={activePlaybook.defaultProductName}
-                      className="rounded-xl bg-background/60 shadow-none"
-                    />
-                  </div>
-                  <div className="flex flex-col gap-1.5 sm:col-span-2">
-                    <Label className="text-xs text-muted-foreground">Offer Description</Label>
-                    <Textarea
-                      rows={2}
-                      value={customProductDescription}
-                      onChange={(e) => setCustomProductDescription(e.target.value)}
-                      placeholder="Optional override"
-                      className="rounded-xl bg-background/60 shadow-none"
-                    />
-                  </div>
                   <div className="flex flex-col gap-1.5 sm:col-span-2">
                     <Label className="text-xs text-muted-foreground">Pain Points</Label>
                     <Textarea
@@ -667,7 +814,7 @@ function NewCampaignLauncher() {
                         type="url"
                         value={customCtaLink}
                         onChange={(e) => setCustomCtaLink(e.target.value)}
-                        placeholder={previewPayload?.ctaLink || "https://..."}
+                        placeholder="Optional external URL (https://...)"
                         className="rounded-xl bg-background/60 shadow-none"
                       />
                     </div>
@@ -691,7 +838,7 @@ function NewCampaignLauncher() {
             {bulkMode ? (
               <div className="flex flex-col gap-3 text-xs">
                 <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">Playbook</span>
+                  <span className="text-muted-foreground">Preset</span>
                   <span className="font-semibold text-foreground">{activePlaybook.title}</span>
                 </div>
                 <div className="flex items-center justify-between">
@@ -707,25 +854,29 @@ function NewCampaignLauncher() {
                   <span className="text-[11px] text-muted-foreground block">Campaign Name</span>
                   <p className="font-semibold text-foreground text-sm">{previewPayload.name}</p>
                 </div>
-                <div className="space-y-0.5">
-                  <span className="text-[11px] text-muted-foreground block">Locations</span>
-                  <p className="font-medium text-foreground">{previewPayload.locations.join(", ")}</p>
-                </div>
-                <div className="space-y-0.5">
-                  <span className="text-[11px] text-muted-foreground block">Sectors</span>
-                  <p className="font-medium text-foreground">{previewPayload.industries.join(", ")}</p>
-                </div>
+                {effectiveAudience !== "VIP_ONLY" && (
+                  <>
+                    <div className="space-y-0.5">
+                      <span className="text-[11px] text-muted-foreground block">Locations</span>
+                      <p className="font-medium text-foreground">{previewPayload.locations.join(", ")}</p>
+                    </div>
+                    <div className="space-y-0.5">
+                      <span className="text-[11px] text-muted-foreground block">Sectors</span>
+                      <p className="font-medium text-foreground">{previewPayload.industries.join(", ")}</p>
+                    </div>
+                  </>
+                )}
                 <div className="surface-subtle p-3 space-y-1">
                   <span className="text-[10.5px] font-medium text-muted-foreground block">
-                    Auto-Hydrated Offer
+                    Offer Preview
                   </span>
-                  <p className="text-xs text-foreground leading-relaxed line-clamp-4">
+                  <p className="text-xs text-foreground leading-relaxed line-clamp-5">
                     {previewPayload.productDescription}
                   </p>
                 </div>
-                {previewPayload.ctaLink && (
+                {customCtaLink.trim() && previewPayload.ctaLink && (
                   <div className="space-y-0.5">
-                    <span className="text-[11px] text-muted-foreground block">Microsite CTA</span>
+                    <span className="text-[11px] text-muted-foreground block">CTA Link</span>
                     <p className="font-mono text-[11px] text-foreground break-all">
                       {previewPayload.ctaLink}
                     </p>

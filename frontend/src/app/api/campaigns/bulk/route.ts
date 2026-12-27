@@ -2,9 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import type { BusinessSize, CampaignAudienceSource, OutreachTone } from '@prisma/client';
 import prisma from '@/lib/prisma';
 import { requireAdmin } from '@/lib/server/auth';
-import { getFrontendBaseUrl, readJsonObject } from '@/lib/server/http';
+import { readJsonObject } from '@/lib/server/http';
 import { normalizeStoredMicrosite } from '@/lib/server/microsite';
-import { buildPublicOptInUrl } from '@/lib/server/qrHelpers';
 import {
   getPlaybookById,
   hydrateCampaignFromWorkspace,
@@ -129,12 +128,6 @@ export async function POST(req: NextRequest) {
         countryCode: true,
         defaultPerkTitle: true,
         micrositeConfig: true,
-        qrCodes: {
-          where: { isActive: true },
-          orderBy: { createdAt: 'desc' },
-          take: 1,
-          select: { code: true },
-        },
       },
     });
 
@@ -145,9 +138,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const baseUrl = getFrontendBaseUrl(req);
     const hydratedPayloads = workspaces.map((ws) => {
-      const primaryQrCode = ws.qrCodes[0]?.code ?? null;
       return hydrateCampaignFromWorkspace(
         playbook.id,
         {
@@ -157,7 +148,7 @@ export async function POST(req: NextRequest) {
           industry: ws.industry,
           countryCode: ws.countryCode,
           defaultPerkTitle: ws.defaultPerkTitle,
-          primaryQrUrl: primaryQrCode ? buildPublicOptInUrl(baseUrl, primaryQrCode) : null,
+          primaryQrUrl: null,
           microsite: normalizeStoredMicrosite(ws.micrositeConfig),
         },
         baseOverrides

@@ -14,7 +14,7 @@ async function runTargetedCampaign(campaignId: string, existingCycleRunId?: stri
 
     const campaign = await prisma.campaign.findUnique({
         where: { id: campaignId },
-        select: { id: true, userId: true, status: true, name: true },
+        select: { id: true, userId: true, status: true, name: true, audienceSource: true },
     });
 
     if (!campaign) {
@@ -24,6 +24,11 @@ async function runTargetedCampaign(campaignId: string, existingCycleRunId?: stri
 
     if (campaign.status !== 'ACTIVE') {
         logger.warn(`[Engine] Campaign "${campaign.name}" is ${campaign.status} — skipping.`);
+        process.exit(0);
+    }
+
+    if (campaign.audienceSource === 'VIP_ONLY') {
+        logger.info(`[Engine] Campaign "${campaign.name}" is VIP_ONLY — skipping B2B discovery.`);
         process.exit(0);
     }
 
@@ -64,7 +69,7 @@ async function runSweep() {
 
     // 2. Process active campaigns due for a discovery sweep
     const activeCampaigns = await prisma.campaign.findMany({
-        where: { status: 'ACTIVE' },
+        where: { status: 'ACTIVE', audienceSource: { not: 'VIP_ONLY' } },
         select: { id: true, userId: true, name: true },
     });
 
