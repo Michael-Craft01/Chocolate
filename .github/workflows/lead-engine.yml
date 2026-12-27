@@ -24,6 +24,10 @@ on:
   repository_dispatch:
     types: [manual_cycle_trigger]
 
+concurrency:
+  group: lead-engine-${{ github.event.client_payload.campaign_id || inputs.campaign_id || 'sweep' }}
+  cancel-in-progress: false
+
 env:
   NODE_ENV: production
   LOG_LEVEL: info
@@ -71,7 +75,6 @@ jobs:
 
       - name: Run database migrations (safe, idempotent)
         run: npx prisma migrate deploy
-        continue-on-error: true
 
       - name: Log trigger context
         run: |

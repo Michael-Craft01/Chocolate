@@ -24,6 +24,11 @@ jobs:
           node-version: "24"
           cache: "npm"
 
+      - name: Prisma schema & migration parity check
+        run: |
+          diff -u prisma/schema.prisma frontend/prisma/schema.prisma
+          diff -rq prisma/migrations frontend/prisma/migrations
+
       - name: Install dependencies
         run: npm ci --ignore-scripts
 

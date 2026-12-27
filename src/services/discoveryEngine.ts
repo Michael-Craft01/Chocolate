@@ -10,6 +10,14 @@ import { contactExtractor } from './contactExtractor.js';
 import { buildContactBundle, hasUsableContactRoute } from './contactIntelligence.js';
 import { withRetry, sleep } from '../lib/utils.js';
 import { scorePooledBusinessMatch } from '../lib/businessPoolHelpers.js';
+import {
+    computeCycleDeadlineMs,
+    DEFAULT_CYCLE_RUNTIME_MS,
+    DEFAULT_ZERO_YIELD_ROUNDS,
+    resolveCycleCompletionOutcome,
+    shouldContinueCycleLoop,
+    type CycleStopReason,
+} from '../lib/cycleRuntimeHelpers.js';
 
 function normalizeWebsite(url?: string | null) {
     if (!url) return null;
@@ -42,11 +50,54 @@ function uniquePeople(values: unknown): Array<Record<string, unknown>> {
         });
 }
 
+const COUNTRY_CALLING_CODES: Readonly<Record<string, string>> = {
+    ZW: '263',
+    ZA: '27',
+    BW: '267',
+    ZM: '260',
+    KE: '254',
+    NG: '234',
+    GB: '44',
+    UK: '44',
+    US: '1',
+    CA: '1',
+    AE: '971',
+    AU: '61',
+};
+
+function normalizeScrapedPhone(raw?: string | null, countryCode = 'ZW'): string | null {
+    if (!raw) return null;
+    const trimmed = String(raw).trim();
+    if (!trimmed) return null;
+
+    let cleaned = trimmed.replace(/[\s().-]/g, '');
+    if (cleaned.startsWith('00')) {
+        cleaned = `+${cleaned.slice(2)}`;
+    }
+    if (cleaned.startsWith('+')) {
+        const digits = cleaned.slice(1).replace(/\D/g, '');
+        if (digits.length >= 8 && digits.length <= 15) return `+${digits}`;
+        return trimmed;
+    }
+
+    const digitsOnly = cleaned.replace(/\D/g, '');
+    const dialCode = COUNTRY_CALLING_CODES[countryCode.trim().toUpperCase()] || '263';
+    if (digitsOnly.startsWith('0') && digitsOnly.length >= 8 && digitsOnly.length <= 11) {
+        const candidate = `${dialCode}${digitsOnly.slice(1)}`;
+        if (candidate.length >= 8 && candidate.length <= 15) return `+${candidate}`;
+    }
+    if (digitsOnly.startsWith(dialCode) && digitsOnly.length >= 9 && digitsOnly.length <= 15) {
+        return `+${digitsOnly}`;
+    }
+    return trimmed;
+}
+
 async function syncLeadToDb(business: any, enrichment: any, campaign: any, sweepId?: string, sweepDate?: Date, cycleRunId?: string) {
     const cleanName = enrichment.brandName;
     const painPoint = enrichment.painPoint || 'operational friction';
     const message = await messageGenerator.generate(campaign, cleanName, enrichment.industry || 'your industry', painPoint, campaign.productName);
     business.website = normalizeWebsite(business.website);
+    if (business.phone) business.phone = normalizeScrapedPhone(business.phone, campaign.targetCountry || 'ZW');
     if (business.email) business.email = String(business.email).trim().toLowerCase();
     const contactBundle = buildContactBundle(business);
     const websiteVariants = [business.website, normalizeWebsite(business.website)].filter(Boolean) as string[];
@@ -65,9 +116,9 @@ async function syncLeadToDb(business: any, enrichment: any, campaign: any, sweep
 
         const businessData = {
             name: cleanName,
-            website: contactBundle.website || business.website || '',
-            phone: contactBundle.phone || business.phone || '',
-            email: contactBundle.email || business.email || '',
+            website: contactBundle.website || business.website || null,
+            phone: contactBundle.phone || business.phone || null,
+            email: contactBundle.email || business.email || null,
             address: business.address || undefined,
             category: business.category || enrichment.industry || undefined,
             companySize: enrichment.companySize || business.companySize || undefined,
@@ -143,12 +194,21 @@ async function syncLeadToDb(business: any, enrichment: any, campaign: any, sweep
     });
 }
 
-// ── Agency discovery runtime budgets ──
-const DEFAULT_CYCLE_RUNTIME_MS = 45 * 60 * 1000; // 45 minutes per cycle
-const DEFAULT_ZERO_YIELD_ROUNDS = 4;
-
 // ── Scraper card limit per query — matches scroll capacity ──
 const CARD_LIMIT = 40;
+
+export async function resetExpiredDailyQuotas(): Promise<void> {
+    try {
+        const now = new Date();
+        const threshold = new Date(now.getTime() - 23 * 60 * 60 * 1000);
+        await prisma.user.updateMany({
+            where: { lastQuotaReset: { lt: threshold } },
+            data: { leadsFoundToday: 0, lastQuotaReset: now },
+        });
+    } catch (e: unknown) {
+        logger.error({ err: e instanceof Error ? e.message : String(e) }, 'Quota reset failed');
+    }
+}
 
 async function enrichAndSaveCandidate(
     business: any,
@@ -258,7 +318,10 @@ export async function processLeadsForQuery(campaign: any, queryData: QueryData, 
         const poolCandidates = await prisma.business.findMany({
             where: {
                 leads: { none: { campaignId: campaign.id } },
-                OR: [{ phone: { not: null } }, { email: { not: null } }],
+                OR: [
+                    { AND: [{ phone: { not: null } }, { phone: { not: '' } }] },
+                    { AND: [{ email: { not: null } }, { email: { not: '' } }] },
+                ],
                 ...(poolLocation
                     ? { address: { contains: poolLocation, mode: 'insensitive' } }
                     : {}),
@@ -536,13 +599,15 @@ export async function runCampaignCycle(cycleRunId: string) {
     }
 
     const startedAt = new Date();
-    const deadline = startedAt.getTime() + Math.max(cycle.maxRuntimeMs, 24 * 60 * 60 * 1000); // Allow up to 24 hours
+    const deadline = computeCycleDeadlineMs(startedAt.getTime(), cycle.maxRuntimeMs);
     const sweepId = cycle.id;
     let leadsFound = cycle.leadsFound;
     let zeroYieldRounds = 0;
     const MAX_ZERO_YIELD_ROUNDS = DEFAULT_ZERO_YIELD_ROUNDS;
     let abortedDueToPause = false;
-    let targetReached = false;
+    let stopReason: CycleStopReason | null = null;
+
+    await resetExpiredDailyQuotas();
 
     await prisma.cycleRun.update({
         where: { id: cycleRunId },
@@ -564,9 +629,28 @@ export async function runCampaignCycle(cycleRunId: string) {
             }
         }, 30000);
 
-        logger.info({ cycleRunId, campaignId: campaign.id, maxLeads: cycle.maxLeads }, '[CYCLE] Starting bounded campaign cycle');
+        logger.info({
+            cycleRunId,
+            campaignId: campaign.id,
+            maxLeads: cycle.maxLeads,
+            runtimeBudgetMin: Math.round((deadline - startedAt.getTime()) / 60000),
+        }, '[CYCLE] Starting bounded campaign cycle');
 
-        while (leadsFound < cycle.maxLeads && Date.now() < deadline) {
+        while (true) {
+            const loopDecision = shouldContinueCycleLoop({
+                leadsFound,
+                maxLeads: cycle.maxLeads,
+                nowMs: Date.now(),
+                deadlineMs: deadline,
+                zeroYieldRounds,
+                maxZeroYieldRounds: MAX_ZERO_YIELD_ROUNDS,
+            });
+            if (!loopDecision.shouldContinue) {
+                stopReason = loopDecision.stopReason;
+                logger.info({ cycleRunId, leadsFound, zeroYieldRounds, stopReason }, '[CYCLE] Exiting discovery loop');
+                break;
+            }
+
             // Check if campaign was paused or deactivated
             const currentCampaign = await prisma.campaign.findUnique({
                 where: { id: campaign.id },
@@ -590,11 +674,15 @@ export async function runCampaignCycle(cycleRunId: string) {
                     select: { status: true }
                 });
                 if (leadsFound >= cycle.maxLeads) {
-                    targetReached = true;
+                    stopReason = 'TARGET_REACHED';
                     break;
                 }
-                if (!innerCampaign || innerCampaign.status !== 'ACTIVE' || Date.now() >= deadline) {
+                if (!innerCampaign || innerCampaign.status !== 'ACTIVE') {
                     abortedDueToPause = true;
+                    break;
+                }
+                if (Date.now() >= deadline) {
+                    stopReason = 'DEADLINE_REACHED';
                     break;
                 }
 
@@ -619,26 +707,32 @@ export async function runCampaignCycle(cycleRunId: string) {
                 await sleep(1000);
             }
 
-            if (abortedDueToPause || targetReached) break;
+            if (abortedDueToPause || stopReason !== null) break;
 
             zeroYieldRounds = roundFound === 0 ? zeroYieldRounds + 1 : 0;
-            if (roundFound === 0) await sleep(30000);
+            if (roundFound === 0 && zeroYieldRounds < MAX_ZERO_YIELD_ROUNDS && Date.now() < deadline) {
+                await sleep(30000);
+            }
         }
 
-        if (abortedDueToPause) {
-            // Campaign was actively paused/deactivated mid-run — leave status untouched so user can inspect
-            logger.info({ cycleRunId }, '[CYCLE] Campaign paused mid-run. Leaving cycle run status untouched.');
-            return await prisma.cycleRun.findUnique({ where: { id: cycleRunId } });
-        }
-
-        // targetReached = lead quota filled. Normal completion, even if inner-loop broke early.
-        const status = leadsFound > 0 ? 'COMPLETED' : (Date.now() < deadline ? 'PARTIAL' : 'PARTIAL');
-        const completed = await prisma.cycleRun.update({
-            where: { id: cycleRunId },
-            data: { status, leadsFound, completedAt: new Date() }
+        const outcome = resolveCycleCompletionOutcome({
+            leadsFound,
+            maxLeads: cycle.maxLeads,
+            abortedDueToPause,
+            stopReason,
         });
 
-        logger.info({ cycleRunId, leadsFound, status }, '[CYCLE] Bounded campaign cycle finished');
+        const completed = await prisma.cycleRun.update({
+            where: { id: cycleRunId },
+            data: {
+                status: outcome.status,
+                leadsFound,
+                failureReason: outcome.failureReason,
+                completedAt: new Date(),
+            },
+        });
+
+        logger.info({ cycleRunId, leadsFound, status: outcome.status, stopReason }, '[CYCLE] Bounded campaign cycle finished');
         return completed;
     } catch (error: any) {
         logger.error({ error, cycleRunId }, '[CYCLE] Bounded campaign cycle failed');
@@ -658,7 +752,13 @@ export async function runCampaignCycle(cycleRunId: string) {
     }
 }
 
-export async function createAndRunCampaignCycle(campaignId: string, userId: string, triggerType: 'AUTO' | 'MANUAL' | 'SYSTEM' = 'MANUAL') {
+export async function createAndRunCampaignCycle(
+    campaignId: string,
+    userId: string,
+    triggerType: 'AUTO' | 'MANUAL' | 'SYSTEM' = 'MANUAL',
+    options: { awaitCompletion?: boolean } = {}
+) {
+    const awaitCompletion = options.awaitCompletion ?? true;
     const campaign = await prisma.campaign.findFirst({
         where: {
             id: campaignId,
@@ -715,6 +815,10 @@ export async function createAndRunCampaignCycle(campaignId: string, userId: stri
             maxRuntimeMs
         }
     });
+
+    if (awaitCompletion) {
+        return await runCampaignCycle(cycle.id);
+    }
 
     runCampaignCycle(cycle.id).catch(err => logger.error({ err, cycleRunId: cycle.id }, '[CYCLE] Background cycle failed'));
     return cycle;

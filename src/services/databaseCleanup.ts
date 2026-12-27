@@ -1,24 +1,37 @@
 import prisma from '../lib/prisma.js';
 import { logger } from '../lib/logger.js';
+import { LeadStatus, type Prisma } from '@prisma/client';
 
-const CLEANUP_DAYS = 14; // Delete records older than 14 days
+const CLEANUP_DAYS = 14; // Delete untouched, unengaged leads older than 14 days
+
+/**
+ * Retention guard: ONLY purge stale leads that have never been contacted, converted,
+ * messaged, enrolled in a sequence, or linked to a sales conversation.
+ */
+export function buildStaleLeadCleanupWhere(cutoffDate: Date): Prisma.LeadWhereInput {
+    return {
+        createdAt: { lt: cutoffDate },
+        status: { in: [LeadStatus.NEW, LeadStatus.REJECTED] },
+        dispatchedAt: null,
+        outboundMessages: { none: {} },
+        inboundMessages: { none: {} },
+        conversations: { none: {} },
+        outboundSequences: { none: {} },
+    };
+}
 
 export async function cleanupDatabase(): Promise<void> {
     const cutoffDate = new Date();
     cutoffDate.setDate(cutoffDate.getDate() - CLEANUP_DAYS);
 
-    logger.info(`Running database cleanup (removing records older than ${CLEANUP_DAYS} days)...`);
+    logger.info(`Running database cleanup (removing untouched leads older than ${CLEANUP_DAYS} days)...`);
 
     try {
-        // 1. Delete old leads
+        // 1. Delete ONLY old untouched leads (never purge active/contacted/converted CRM records)
         const deletedLeads = await prisma.lead.deleteMany({
-            where: {
-                createdAt: {
-                    lt: cutoffDate,
-                },
-            },
+            where: buildStaleLeadCleanupWhere(cutoffDate),
         });
-        logger.info(`Deleted ${deletedLeads.count} old leads`);
+        logger.info(`Deleted ${deletedLeads.count} old untouched leads`);
 
         // 2. Delete orphaned businesses (no leads attached)
         const deletedBusinesses = await prisma.business.deleteMany({

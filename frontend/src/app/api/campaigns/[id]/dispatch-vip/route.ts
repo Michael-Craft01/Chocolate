@@ -7,6 +7,7 @@ import {
 } from '@/lib/campaignMessages';
 import { requireAuth } from '@/lib/server/auth';
 import { readJsonObject } from '@/lib/server/http';
+import { alignTemplateBodyVariables } from '@/lib/server/whatsappHelpers';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -48,6 +49,12 @@ export async function POST(
     if (!campaign.workspaceId || !campaign.workspace) {
       return NextResponse.json(
         { error: 'Link a client workspace to this campaign before queuing VIP outreach.' },
+        { status: 400 }
+      );
+    }
+    if (!campaign.workspace.isActive) {
+      return NextResponse.json(
+        { error: 'Linked client workspace is paused/inactive. Reactivate it before queuing VIP outreach.' },
         { status: 400 }
       );
     }
@@ -99,7 +106,7 @@ export async function POST(
             ...(requestedTemplateId ? { id: requestedTemplateId } : {}),
           },
           orderBy: { lastSyncedAt: 'desc' },
-          select: { id: true },
+          select: { id: true, bodyText: true },
         })
       : null;
 
@@ -163,6 +170,15 @@ export async function POST(
       if (canQueue) queuedCount++;
       else pendingApprovalCount++;
 
+      const candidateVars = [
+        greetingName,
+        dishHook || 'As one of our VIP Club guests',
+        effectiveVipCopy.slice(0, 180) || campaign.productName,
+      ];
+      const alignedVars = template
+        ? alignTemplateBodyVariables(template.bodyText, candidateVars, greetingName)
+        : candidateVars;
+
       toCreate.push({
         workspaceId: campaign.workspaceId,
         whatsappAccountId: vipAccount?.id ?? null,
@@ -174,11 +190,7 @@ export async function POST(
         messageKind: 'VIP_BROADCAST',
         bodyText,
         templateParams: {
-          bodyVariables: [
-            greetingName,
-            dishHook || 'As one of our VIP Club guests',
-            effectiveVipCopy.slice(0, 180) || campaign.productName,
-          ],
+          bodyVariables: alignedVars,
         },
         status: canQueue ? 'QUEUED' : 'PENDING_APPROVAL',
         idempotencyKey,

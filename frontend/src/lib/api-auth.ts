@@ -1,6 +1,7 @@
 import { createServerClient } from '@supabase/ssr';
 import { cookies } from 'next/headers';
 import { NextRequest, NextResponse } from 'next/server';
+import { extractBearerToken } from '@/lib/server/crypto';
 
 export async function getAuthUser(req: NextRequest) {
   const cookieStore = await cookies();
@@ -28,25 +29,15 @@ export async function getAuthUser(req: NextRequest) {
     }
   );
 
-  let user = null;
-  
-  // Try cookie-based auth first
-  const { data: { user: cookieUser } } = await supabase.auth.getUser();
-  user = cookieUser;
-
-  // Fallback to token query param or Authorization header
-  if (!user) {
-    const authHeader = req.headers.get('Authorization');
-    const tokenParam = req.nextUrl.searchParams.get('token');
-    const token = tokenParam || authHeader?.replace('Bearer ', '');
-    
-    if (token) {
-      const { data: { user: tokenUser } } = await supabase.auth.getUser(token);
-      user = tokenUser;
-    }
+  // Never accept JWTs via URL query parameters (prevents token leakage in logs/referrers).
+  const bearerToken = extractBearerToken(req.headers.get('authorization'));
+  if (bearerToken) {
+    const { data: { user: tokenUser } } = await supabase.auth.getUser(bearerToken);
+    if (tokenUser) return tokenUser;
   }
 
-  return user;
+  const { data: { user: cookieUser } } = await supabase.auth.getUser();
+  return cookieUser;
 }
 
 export function authError() {

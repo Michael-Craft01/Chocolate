@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import OpenAI from 'openai';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import prisma from '@/lib/prisma';
@@ -29,7 +30,7 @@ import {
   type PipelineStageValue,
   type PipelineTemplateConfig,
 } from './pipelineHelpers';
-import { sendTextReply } from './whatsappCloudService';
+import { sendTemplateMessage, sendTextReply, WhatsAppSendError } from './whatsappCloudService';
 
 type DbLike = PrismaClient | Prisma.TransactionClient;
 
@@ -1019,6 +1020,10 @@ export async function processInboundPipelineMessage(params: {
   };
 }
 
+const META_SERVICE_WINDOW_MS = 24 * 60 * 60 * 1000;
+const MAX_ENROLL_BATCH = 500;
+const ENROLL_CHUNK_SIZE = 100;
+
 export async function sendConversationReply(params: {
   workspaceId: string;
   conversationId: string;
@@ -1026,6 +1031,8 @@ export async function sendConversationReply(params: {
   bodyText: string;
   draftId: string | null;
   nextStage: PipelineStageValue | null;
+  templateId?: string | null;
+  templateBodyVariables?: string[];
 }) {
   const conversation = await prisma.salesConversation.findFirst({
     where: { id: params.conversationId, workspaceId: params.workspaceId },
@@ -1064,19 +1071,70 @@ export async function sendConversationReply(params: {
   }
 
   const sanitizedBody = params.bodyText.trim();
-  if (!sanitizedBody) {
-    throw new Error('Reply text cannot be empty');
+  const templateId = params.templateId?.trim() || null;
+  if (!sanitizedBody && !templateId) {
+    throw new Error('Reply text or an approved template is required');
   }
 
-  const sendResult = await sendTextReply({
-    whatsappAccountId: accountId,
-    recipientPhone: conversation.contactPhoneE164,
-    bodyText: sanitizedBody,
-    subscriberId: conversation.subscriberId,
-  });
+  let sendResult: { metaMessageId: string; recipientPhoneE164: string };
+  let storedBodyText = sanitizedBody;
+  let storedTemplateParams: Prisma.InputJsonValue | undefined;
+
+  if (templateId) {
+    const tpl = await prisma.messageTemplate.findFirst({
+      where: {
+        id: templateId,
+        workspaceId: params.workspaceId,
+        whatsappAccountId: accountId,
+        status: 'APPROVED',
+      },
+      select: { id: true, name: true, bodyText: true },
+    });
+    if (!tpl) {
+      throw new WhatsAppSendError('Selected Meta template not found or not APPROVED for this account', {
+        retryable: false,
+        httpStatus: 422,
+      });
+    }
+    const vars =
+      Array.isArray(params.templateBodyVariables) && params.templateBodyVariables.length > 0
+        ? params.templateBodyVariables
+        : [conversation.contactName || 'there', sanitizedBody || tpl.bodyText].filter(Boolean);
+
+    sendResult = await sendTemplateMessage({
+      whatsappAccountId: accountId,
+      recipientPhone: conversation.contactPhoneE164,
+      templateId: tpl.id,
+      messageKind: 'SERVICE_REPLY',
+      subscriberId: conversation.subscriberId,
+      bodyVariables: vars,
+    });
+    storedBodyText = sanitizedBody || tpl.bodyText;
+    storedTemplateParams = { bodyVariables: vars };
+  } else {
+    const lastInboundMs = conversation.lastInboundAt ? conversation.lastInboundAt.getTime() : 0;
+    const withinWindow = lastInboundMs > 0 && Date.now() - lastInboundMs < META_SERVICE_WINDOW_MS;
+    if (!withinWindow) {
+      throw new WhatsAppSendError(
+        'The 24-hour Meta customer service window has expired for this contact. Please select an approved Meta template to re-open the conversation.',
+        {
+          retryable: false,
+          httpStatus: 422,
+          metaErrorCode: 131047,
+        }
+      );
+    }
+
+    sendResult = await sendTextReply({
+      whatsappAccountId: accountId,
+      recipientPhone: conversation.contactPhoneE164,
+      bodyText: sanitizedBody,
+      subscriberId: conversation.subscriberId,
+    });
+  }
 
   const sentAt = new Date();
-  const idempotencyKey = `pipe-manual:${conversation.id}:${sentAt.getTime()}:${Math.random().toString(36).slice(2, 8)}`;
+  const idempotencyKey = `pipe-manual:${conversation.id}:${sentAt.getTime()}:${crypto.randomBytes(4).toString('hex')}`;
 
   const result = await prisma.$transaction(async (tx) => {
     const outbound = await tx.outboundMessage.create({
@@ -1087,10 +1145,12 @@ export async function sendConversationReply(params: {
         conversationId: conversation.id,
         leadId: conversation.leadId,
         subscriberId: conversation.subscriberId,
+        templateId,
         recipientPhoneE164: sendResult.recipientPhoneE164,
         channel: 'WHATSAPP_CLOUD_API',
         messageKind: 'SERVICE_REPLY',
-        bodyText: sanitizedBody,
+        bodyText: storedBodyText,
+        ...(storedTemplateParams ? { templateParams: storedTemplateParams } : {}),
         status: 'SENT',
         metaMessageId: sendResult.metaMessageId,
         idempotencyKey,
@@ -1104,7 +1164,7 @@ export async function sendConversationReply(params: {
       await tx.conversationDraftReply.update({
         where: { id: params.draftId },
         data: {
-          bodyText: sanitizedBody,
+          bodyText: storedBodyText,
           status: 'SENT',
           autoSent: false,
           sentOutboundMessageId: outbound.id,
@@ -1124,7 +1184,7 @@ export async function sendConversationReply(params: {
       data: {
         whatsappAccountId: accountId,
         lastOutboundAt: sentAt,
-        lastMessagePreview: sanitizedBody.replace(/\s+/g, ' ').slice(0, 160),
+        lastMessagePreview: storedBodyText.replace(/\s+/g, ' ').slice(0, 160),
         unreadCount: 0,
         status: 'WAITING_CLIENT',
         ...(params.nextStage ? { stage: params.nextStage } : {}),
@@ -1141,6 +1201,7 @@ export async function sendConversationReply(params: {
         metadata: {
           outboundId: outbound.id,
           draftId: params.draftId,
+          templateId,
           phoneMasked: maskPhoneForLog(conversation.contactPhoneE164),
         },
       },
@@ -1166,6 +1227,7 @@ export interface EnrollSequenceSummary {
   skippedSuppressed: number;
   skippedReplied: number;
   skippedInvalidPhone: number;
+  truncated: boolean;
 }
 
 export async function enrollCampaignIntoOutboundSequence(params: {
@@ -1184,7 +1246,7 @@ export async function enrollCampaignIntoOutboundSequence(params: {
     }),
     prisma.campaign.findFirst({
       where: { id: params.campaignId, workspaceId: params.workspaceId },
-      select: { id: true, name: true, productName: true, ctaLink: true },
+      select: { id: true, name: true, productName: true, ctaLink: true, createdAt: true },
     }),
   ]);
 
@@ -1216,24 +1278,30 @@ export async function enrollCampaignIntoOutboundSequence(params: {
     throw new Error(`WhatsApp account ${metaTemplate.whatsappAccount.displayPhoneNumber} is not CONNECTED`);
   }
 
-  const templates = await getWorkspaceTemplates(workspace.id);
-  const suppressions = await prisma.suppressionEntry.findMany({
-    where: { OR: [{ workspaceId: null }, { workspaceId: workspace.id }] },
-    select: { phoneE164: true },
-  });
+  const [templates, suppressions, existingSeqs, inboundContacts] = await Promise.all([
+    getWorkspaceTemplates(workspace.id),
+    prisma.suppressionEntry.findMany({
+      where: { OR: [{ workspaceId: null }, { workspaceId: workspace.id }] },
+      select: { phoneE164: true },
+    }),
+    prisma.outboundSequence.findMany({
+      where: { workspaceId: workspace.id, campaignId: campaign.id },
+      select: { contactPhoneE164: true },
+    }),
+    // Scope reply exclusion to messages received since this campaign was created so
+    // contacts who interacted months ago on an older campaign are not permanently excluded.
+    prisma.inboundMessage.findMany({
+      where: {
+        workspaceId: workspace.id,
+        receivedAt: { gte: campaign.createdAt },
+      },
+      select: { fromPhoneE164: true },
+      distinct: ['fromPhoneE164'],
+    }),
+  ]);
+
   const suppressedSet = new Set(suppressions.map((s) => s.phoneE164));
-
-  const existingSeqs = await prisma.outboundSequence.findMany({
-    where: { workspaceId: workspace.id, campaignId: campaign.id },
-    select: { contactPhoneE164: true },
-  });
   const enrolledPhoneSet = new Set(existingSeqs.map((s) => s.contactPhoneE164));
-
-  const inboundContacts = await prisma.inboundMessage.findMany({
-    where: { workspaceId: workspace.id },
-    select: { fromPhoneE164: true },
-    distinct: ['fromPhoneE164'],
-  });
   const repliedSet = new Set(inboundContacts.map((m) => m.fromPhoneE164));
 
   const appUrl =
@@ -1255,13 +1323,18 @@ export async function enrollCampaignIntoOutboundSequence(params: {
   const candidates: Candidate[] = [];
   const batchSeenPhones = new Set<string>();
   let skippedInvalidPhone = 0;
+  let truncated = false;
 
   if (params.audienceTrack === 'B2B_BUSINESS' || params.audienceTrack === 'BOTH') {
     const leads = await prisma.lead.findMany({
       where: { campaignId: campaign.id },
       include: { business: { select: { name: true, phone: true, category: true } } },
-      take: 500,
+      take: MAX_ENROLL_BATCH + 1,
     });
+    if (leads.length > MAX_ENROLL_BATCH) {
+      truncated = true;
+      leads.length = MAX_ENROLL_BATCH;
+    }
     for (const lead of leads) {
       const normalized = tryNormalizePhoneToE164(
         lead.business?.phone ?? '',
@@ -1306,8 +1379,12 @@ export async function enrollCampaignIntoOutboundSequence(params: {
           select: { code: true, title: true },
         },
       },
-      take: 500,
+      take: MAX_ENROLL_BATCH + 1,
     });
+    if (subscribers.length > MAX_ENROLL_BATCH) {
+      truncated = true;
+      subscribers.length = MAX_ENROLL_BATCH;
+    }
     for (const sub of subscribers) {
       if (batchSeenPhones.has(sub.phoneE164)) continue;
       batchSeenPhones.add(sub.phoneE164);
@@ -1337,6 +1414,14 @@ export async function enrollCampaignIntoOutboundSequence(params: {
   let skippedAlreadyEnrolled = 0;
   let skippedSuppressed = 0;
   let skippedReplied = 0;
+
+  interface PreparedEnrollment {
+    seqId: string;
+    sequenceData: Prisma.OutboundSequenceCreateManyInput;
+    messageData: Prisma.OutboundMessageCreateManyInput;
+  }
+
+  const toEnroll: PreparedEnrollment[] = [];
 
   for (const c of candidates) {
     if (suppressedSet.has(c.phoneE164)) {
@@ -1370,60 +1455,81 @@ export async function enrollCampaignIntoOutboundSequence(params: {
 
     const messageKind =
       c.audienceTrack === 'VIP_NFC_DINER' ? 'VIP_BROADCAST' : 'B2B_GROUP_INVITE';
+    const seqId = `seq_${crypto.randomUUID().replace(/-/g, '')}`;
 
-    try {
-      await prisma.$transaction(async (tx) => {
-        const seq = await tx.outboundSequence.create({
-          data: {
-            workspaceId: workspace.id,
-            campaignId: campaign.id,
-            whatsappAccountId: metaTemplate.whatsappAccount.id,
-            metaTemplateId: metaTemplate.id,
-            audienceTrack: c.audienceTrack,
-            leadId: c.leadId,
-            subscriberId: c.subscriberId,
-            contactPhoneE164: c.phoneE164,
-            contactName: c.contactName,
-            status: 'ACTIVE',
-            maxTouches: cappedTouches,
-            touchesSent: 0,
-            nextTouchNumber: 1,
-            nextTouchDueAt: null,
-          },
-          select: { id: true },
-        });
+    toEnroll.push({
+      seqId,
+      sequenceData: {
+        id: seqId,
+        workspaceId: workspace.id,
+        campaignId: campaign.id,
+        whatsappAccountId: metaTemplate.whatsappAccount.id,
+        metaTemplateId: metaTemplate.id,
+        audienceTrack: c.audienceTrack,
+        leadId: c.leadId,
+        subscriberId: c.subscriberId,
+        contactPhoneE164: c.phoneE164,
+        contactName: c.contactName,
+        status: 'ACTIVE',
+        maxTouches: cappedTouches,
+        touchesSent: 0,
+        nextTouchNumber: 1,
+        nextTouchDueAt: null,
+      },
+      messageData: {
+        workspaceId: workspace.id,
+        whatsappAccountId: metaTemplate.whatsappAccount.id,
+        campaignId: campaign.id,
+        leadId: c.leadId,
+        subscriberId: c.subscriberId,
+        templateId: metaTemplate.id,
+        sequenceId: seqId,
+        sequenceTouchNumber: 1,
+        recipientPhoneE164: c.phoneE164,
+        channel: 'WHATSAPP_CLOUD_API',
+        messageKind,
+        bodyText: renderedTouch1,
+        templateParams: { bodyVariables },
+        status: 'QUEUED',
+        idempotencyKey: `seq:${seqId}:t1`,
+        scheduledAt: now,
+      },
+    });
+    enrolledPhoneSet.add(c.phoneE164);
+  }
 
-        await tx.outboundMessage.create({
-          data: {
-            workspaceId: workspace.id,
-            whatsappAccountId: metaTemplate.whatsappAccount.id,
-            campaignId: campaign.id,
-            leadId: c.leadId,
-            subscriberId: c.subscriberId,
-            templateId: metaTemplate.id,
-            sequenceId: seq.id,
-            sequenceTouchNumber: 1,
-            recipientPhoneE164: c.phoneE164,
-            channel: 'WHATSAPP_CLOUD_API',
-            messageKind,
-            bodyText: renderedTouch1,
-            templateParams: { bodyVariables },
-            status: 'QUEUED',
-            idempotencyKey: `seq:${seq.id}:t1`,
-            scheduledAt: now,
-          },
-        });
+  // Batch insert sequences + Touch 1 outbound messages in chunked transactions
+  // (avoids 1,000+ sequential round-trips and stays safely within Vercel timeout budgets).
+  for (let i = 0; i < toEnroll.length; i += ENROLL_CHUNK_SIZE) {
+    const chunk = toEnroll.slice(i, i + ENROLL_CHUNK_SIZE);
+    const chunkSeqIds = chunk.map((item) => item.seqId);
+
+    const insertedCount = await prisma.$transaction(async (tx) => {
+      await tx.outboundSequence.createMany({
+        data: chunk.map((item) => item.sequenceData),
+        skipDuplicates: true,
       });
-      enrolledPhoneSet.add(c.phoneE164);
-      enrolledCount++;
-    } catch (err) {
-      const code = (err as { code?: string })?.code;
-      if (code === 'P2002') {
-        skippedAlreadyEnrolled++;
-        continue;
+
+      const insertedSeqs = await tx.outboundSequence.findMany({
+        where: { id: { in: chunkSeqIds } },
+        select: { id: true },
+      });
+      const insertedIdSet = new Set(insertedSeqs.map((s) => s.id));
+
+      if (insertedIdSet.size > 0) {
+        await tx.outboundMessage.createMany({
+          data: chunk
+            .filter((item) => insertedIdSet.has(item.seqId))
+            .map((item) => item.messageData),
+          skipDuplicates: true,
+        });
       }
-      throw err;
-    }
+
+      return insertedIdSet.size;
+    });
+
+    enrolledCount += insertedCount;
+    skippedAlreadyEnrolled += chunk.length - insertedCount;
   }
 
   await prisma.auditLog.create({
@@ -1442,6 +1548,7 @@ export async function enrollCampaignIntoOutboundSequence(params: {
         skippedSuppressed,
         skippedReplied,
         skippedInvalidPhone,
+        truncated,
       },
     },
   });
@@ -1456,6 +1563,7 @@ export async function enrollCampaignIntoOutboundSequence(params: {
     skippedSuppressed,
     skippedReplied,
     skippedInvalidPhone,
+    truncated,
   };
 }
 

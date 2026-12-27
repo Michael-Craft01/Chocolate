@@ -1,23 +1,33 @@
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
-import { getAuthUser, authError } from '@/lib/api-auth';
+import { requireAuth } from '@/lib/server/auth';
+import { parsePositiveIntParam } from '@/lib/server/csvSecurity';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
 
 // ── GET: fetch cycle history for a campaign ──────────────────────────────────
 export async function GET(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const user = await getAuthUser(req);
-  if (!user) return authError();
+  const auth = await requireAuth(req);
+  if (auth.error) return auth.error;
   const { id } = await params;
 
   try {
-    const limit = Math.min(100, parseInt(req.nextUrl.searchParams.get('limit') || '10'));
-    const campaign = await prisma.campaign.findFirst({ where: { id, userId: user.id } });
+    const limit = parsePositiveIntParam(req.nextUrl.searchParams.get('limit'), {
+      fallback: 10,
+      min: 1,
+      max: 100,
+    });
+    const campaign = await prisma.campaign.findFirst({
+      where: auth.ctx.role === 'ADMIN' ? { id } : { id, userId: auth.ctx.id },
+    });
     if (!campaign) return NextResponse.json({ error: 'Campaign not found' }, { status: 404 });
 
     const cycles = await prisma.cycleRun.findMany({
-      where: { campaignId: id, userId: user.id },
+      where: auth.ctx.role === 'ADMIN' ? { campaignId: id } : { campaignId: id, userId: auth.ctx.id },
       orderBy: { createdAt: 'desc' },
       take: limit,
       include: {
@@ -25,32 +35,45 @@ export async function GET(
       }
     });
 
-    return NextResponse.json(cycles);
-  } catch (error: any) {
-    console.error('API Error:', error);
-    return NextResponse.json({ error: error.message || 'Internal Server Error' }, { status: 500 });
+    return NextResponse.json(cycles, { headers: { 'Cache-Control': 'no-store' } });
+  } catch (error: unknown) {
+    console.error('API Error:', error instanceof Error ? error.message : error);
+    return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
   }
 }
 
 // ── POST: trigger a manual search cycle ──────────────────────────────────────
-//
-// Strategy (in priority order):
-//  1. If BACKEND_URL is configured and not localhost → proxy to Express engine (Railway/Fly.io)
-//  2. If GH_DISPATCH_TOKEN is configured → fire a GitHub Actions repository_dispatch
-//  3. Fallback: return a clear error explaining the backend is not reachable
-//
 export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const user = await getAuthUser(req);
-  if (!user) return authError();
+  const auth = await requireAuth(req);
+  if (auth.error) return auth.error;
   const { id } = await params;
 
   try {
     // Validate campaign ownership & existence
-    const campaign = await prisma.campaign.findFirst({ where: { id, userId: user.id } });
+    const campaign = await prisma.campaign.findFirst({
+      where: auth.ctx.role === 'ADMIN' ? { id } : { id, userId: auth.ctx.id },
+      include: {
+        workspace: { select: { id: true, isActive: true, leadsPerCycle: true } },
+      },
+    });
     if (!campaign) return NextResponse.json({ error: 'Campaign not found' }, { status: 404 });
+
+    if (campaign.status !== 'ACTIVE') {
+      return NextResponse.json(
+        { error: `Campaign is ${campaign.status}. Activate it before running discovery.` },
+        { status: 400 }
+      );
+    }
+
+    if (campaign.workspace && !campaign.workspace.isActive) {
+      return NextResponse.json(
+        { error: 'Linked client workspace is paused/inactive.' },
+        { status: 400 }
+      );
+    }
 
     if (campaign.audienceSource === 'VIP_ONLY') {
       return NextResponse.json(
@@ -59,56 +82,54 @@ export async function POST(
       );
     }
 
-    const dbUser = await prisma.user.findUnique({ where: { id: user.id } });
-    if (!dbUser) return NextResponse.json({ error: 'User not found' }, { status: 404 });
+    const dbUser = await prisma.user.findUnique({ where: { id: campaign.userId } });
+    if (!dbUser) return NextResponse.json({ error: 'Campaign owner not found' }, { status: 404 });
 
-    // ── Strategy 1: Proxy to Express backend if available ─────────────────
-    // ── Strategy 1: Proxy to Express backend if available ─────────────────
-    const backendUrl = process.env.BACKEND_URL || (process.env.NODE_ENV !== 'production' ? 'http://localhost:3005' : undefined);
-    if (backendUrl) {
-      const authHeader = req.headers.get('authorization') || '';
-      try {
-        const response = await fetch(`${backendUrl}/api/campaigns/${id}/cycles`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(authHeader ? { authorization: authHeader } : {}),
-            ...(process.env.ENGINE_TRIGGER_SECRET ? { 'x-engine-secret': process.env.ENGINE_TRIGGER_SECRET } : {})
-          },
-          signal: AbortSignal.timeout(10_000), // 10s timeout — don't block the request
-        });
-        const text = await response.text();
-        if (response.ok || response.status < 500) {
-          return new NextResponse(text, {
-            status: response.status,
-            headers: { 'content-type': response.headers.get('content-type') || 'application/json' }
-          });
-        }
-      } catch (proxyErr: any) {
-        console.warn(`[Cycles] Backend proxy to ${backendUrl} failed (${proxyErr.message}), falling through to GitHub dispatch.`);
-      }
+    // Prevent concurrent duplicate cycles for the same campaign
+    const existingActiveCycle = await prisma.cycleRun.findFirst({
+      where: {
+        campaignId: id,
+        status: { in: ['QUEUED', 'RUNNING'] },
+      },
+      select: { id: true, status: true },
+    });
+
+    if (existingActiveCycle) {
+      return NextResponse.json(
+        {
+          error: 'A discovery cycle is already queued or running for this campaign.',
+          activeCycleId: existingActiveCycle.id,
+          status: existingActiveCycle.status,
+        },
+        { status: 409 }
+      );
     }
 
-    // ── Always create a QUEUED cycle record in database so the mission is preserved ──
+    const maxLeads = Math.min(
+      100,
+      Math.max(10, campaign.workspace?.leadsPerCycle || dbUser.leadsPerCycle || 20)
+    );
+
+    // Create a QUEUED cycle record in database so the mission is preserved
     const pendingCycle = await prisma.cycleRun.create({
       data: {
         campaignId: id,
-        userId: user.id,
+        userId: campaign.userId,
         status: 'QUEUED',
         triggerType: 'MANUAL',
         leadsFound: 0,
-        maxLeads: 50,
+        maxLeads,
       }
     });
 
-    // ── Strategy 2: GitHub Actions repository_dispatch ────────────────────
+    // Trigger GitHub Actions repository_dispatch
     const ghToken =
       process.env.GH_DISPATCH_TOKEN ||
       process.env.GITHUB_TOKEN ||
       process.env.GH_TOKEN ||
       process.env.GITHUB_PAT ||
       process.env.GITHUB_ACCESS_TOKEN;
-    const ghRepo = process.env.GH_REPO || 'Michael-Craft01/Chocolate'; // owner/repo
+    const ghRepo = process.env.GH_REPO?.trim() || 'Michael-Craft01/Chocolate';
 
     if (ghToken && ghRepo) {
       try {
@@ -124,41 +145,40 @@ export async function POST(
             event_type: 'manual_cycle_trigger',
             client_payload: {
               campaign_id: id,
-              user_id: user.id,
+              user_id: campaign.userId,
               cycle_run_id: pendingCycle.id,
             }
-          })
+          }),
+          signal: AbortSignal.timeout(10_000),
         });
 
         if (dispatchRes.ok) {
           console.info(`[Cycles] Dispatched cycle for campaign ${id} to GitHub Actions (${ghRepo})`);
           return NextResponse.json(
-            { message: 'Discovery cycle triggered on GitHub runner.', cycle: pendingCycle },
+            { message: 'Discovery cycle triggered on GitHub runner.', cycle: pendingCycle, dispatched: true },
             { status: 202 }
           );
         } else {
           const errText = await dispatchRes.text();
           console.warn(`[Cycles] GitHub dispatch responded with ${dispatchRes.status}: ${errText}`);
         }
-      } catch (dispatchErr: any) {
-        console.warn(`[Cycles] GitHub dispatch error: ${dispatchErr.message}`);
+      } catch (dispatchErr: unknown) {
+        console.warn(`[Cycles] GitHub dispatch error: ${dispatchErr instanceof Error ? dispatchErr.message : String(dispatchErr)}`);
       }
     }
 
-    // ── Strategy 3: Queued for background sweep / worker ─────────────────
-    // The cycle is safely saved in PostgreSQL. It will run on the next scheduled GitHub sweep (06:00/18:00 UTC)
-    // or when the backend worker process is started.
     return NextResponse.json(
-      { 
-        message: 'Search cycle queued successfully. The discovery engine will process this sweep.',
+      {
+        message: 'Search cycle queued in database; runner dispatch unavailable and will be picked up on the next scheduled sweep.',
         cycle: pendingCycle,
-        queued: true
+        queued: true,
+        dispatched: false,
       },
       { status: 202 }
     );
 
-  } catch (error: any) {
-    console.error('Cycle trigger error:', error);
-    return NextResponse.json({ error: error.message || 'Failed to start cycle' }, { status: 500 });
+  } catch (error: unknown) {
+    console.error('Cycle trigger error:', error instanceof Error ? error.message : error);
+    return NextResponse.json({ error: 'Failed to start cycle' }, { status: 500 });
   }
 }

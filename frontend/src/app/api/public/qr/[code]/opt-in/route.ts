@@ -1,6 +1,7 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { after, NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getClientIp, getPrismaErrorCode, readJsonObject } from '@/lib/server/http';
+import { computeRetryBackoffMs } from '@/lib/server/pacingHelpers';
 import { maskPhoneForLog, normalizePhoneToE164, PhoneValidationError } from '@/lib/server/phone';
 import {
   buildWelcomeMessagePreview,
@@ -12,12 +13,92 @@ import {
   SlidingWindowRateLimiter,
 } from '@/lib/server/qrHelpers';
 import { validatePublicOptIn } from '@/lib/server/validators';
+import { sendTemplateMessage, WhatsAppSendError } from '@/lib/server/whatsappCloudService';
+import { alignTemplateBodyVariables } from '@/lib/server/whatsappHelpers';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const publicOptInIpLimiter = new SlidingWindowRateLimiter({ windowMs: 15 * 60 * 1000, maxRequests: 20 });
+// Shared restaurant guest Wi-Fi NAT needs headroom for peak Friday dinner service,
+// while per-phone throttling still prevents duplicate spam from any single device.
+const publicOptInIpLimiter = new SlidingWindowRateLimiter({ windowMs: 15 * 60 * 1000, maxRequests: 120 });
 const publicOptInPhoneLimiter = new SlidingWindowRateLimiter({ windowMs: 15 * 60 * 1000, maxRequests: 5 });
+
+async function dispatchWelcomeImmediately(params: {
+  outboundMessageId: string;
+  whatsappAccountId: string;
+  templateId: string;
+  recipientPhoneE164: string;
+  subscriberId: string;
+  bodyVariables: string[];
+}): Promise<void> {
+  const now = new Date();
+  const claimed = await prisma.outboundMessage.updateMany({
+    where: {
+      id: params.outboundMessageId,
+      status: 'QUEUED',
+    },
+    data: {
+      status: 'SENDING',
+      attempts: { increment: 1 },
+      updatedAt: now,
+    },
+  });
+
+  if (claimed.count !== 1) return;
+
+  try {
+    const sendResult = await sendTemplateMessage({
+      whatsappAccountId: params.whatsappAccountId,
+      templateId: params.templateId,
+      recipientPhone: params.recipientPhoneE164,
+      messageKind: 'VIP_WELCOME',
+      subscriberId: params.subscriberId,
+      bodyVariables: params.bodyVariables,
+      enforceDailyCap: false,
+    });
+
+    await prisma.$transaction([
+      prisma.outboundMessage.update({
+        where: { id: params.outboundMessageId },
+        data: {
+          status: 'SENT',
+          metaMessageId: sendResult.metaMessageId,
+          sentAt: now,
+          nextRetryAt: null,
+          lastError: null,
+        },
+      }),
+      prisma.whatsAppAccount.update({
+        where: { id: params.whatsappAccountId },
+        data: { lastSentAt: now },
+      }),
+    ]);
+  } catch (err) {
+    const isSendErr = err instanceof WhatsAppSendError;
+    const message = err instanceof Error ? err.message : 'Immediate welcome dispatch failed';
+    if (isSendErr && err.suppressed) {
+      await prisma.outboundMessage.update({
+        where: { id: params.outboundMessageId },
+        data: { status: 'SUPPRESSED', lastError: message.slice(0, 500) },
+      });
+    } else if (isSendErr && err.retryable) {
+      await prisma.outboundMessage.update({
+        where: { id: params.outboundMessageId },
+        data: {
+          status: 'QUEUED',
+          nextRetryAt: new Date(Date.now() + computeRetryBackoffMs(1)),
+          lastError: message.slice(0, 500),
+        },
+      });
+    } else {
+      await prisma.outboundMessage.update({
+        where: { id: params.outboundMessageId },
+        data: { status: 'FAILED', lastError: message.slice(0, 500) },
+      });
+    }
+  }
+}
 
 export async function POST(
   req: NextRequest,
@@ -96,17 +177,20 @@ export async function POST(
       select: { id: true, workspaceId: true, reason: true },
     });
 
-    const hasHardBlock = suppressions.some((s) => s.workspaceId === null || s.reason !== 'USER_STOP');
-    if (hasHardBlock) {
+    // Never allow an unauthenticated public form to erase an existing suppression or USER_STOP opt-out.
+    if (suppressions.length > 0) {
+      const onlyUserStop = suppressions.every(
+        (s) => s.workspaceId === qr.workspace.id && s.reason === 'USER_STOP'
+      );
       return NextResponse.json(
-        { error: 'This phone number cannot be enrolled. Please speak with staff for assistance.' },
+        {
+          error: onlyUserStop
+            ? 'This phone number previously opted out of WhatsApp messages. Please speak with restaurant staff to re-enable your VIP pass.'
+            : 'This phone number cannot be enrolled. Please speak with staff for assistance.',
+        },
         { status: 403 }
       );
     }
-
-    const hasWorkspaceStop = suppressions.some(
-      (s) => s.workspaceId === qr.workspace.id && s.reason === 'USER_STOP'
-    );
 
     const now = new Date();
     const safeReviewUrl = getSafeHttpsUrl(qr.workspace.googleReviewUrl);
@@ -124,21 +208,23 @@ export async function POST(
             status: 'APPROVED',
             name: { startsWith: 'vip_welcome' },
           },
-          select: { id: true },
+          select: { id: true, bodyText: true },
         })
       : null;
 
-    let txResult: { voucher: { id: string; code: string }; alreadyIssued: boolean; welcomeQueued: boolean } | null = null;
+    let txResult: {
+      subscriberId: string;
+      voucher: { id: string; code: string; status: string };
+      alreadyIssued: boolean;
+      alreadyRedeemed: boolean;
+      welcomeQueued: boolean;
+      outboundMessageId: string | null;
+      alignedBodyVariables: string[];
+    } | null = null;
 
     for (let attempt = 0; attempt < 5; attempt++) {
       try {
         txResult = await prisma.$transaction(async (tx) => {
-          if (hasWorkspaceStop) {
-            await tx.suppressionEntry.deleteMany({
-              where: { workspaceId: qr.workspace.id, phoneE164, reason: 'USER_STOP' },
-            });
-          }
-
           const hasDishes =
             parsed.data.favoriteDishes !== undefined && parsed.data.favoriteDishes.length > 0;
           const hasReviewNote =
@@ -177,18 +263,20 @@ export async function POST(
             },
           });
 
+          // Prevent post-redemption infinite voucher farming: check both ISSUED and REDEEMED for this card.
           let voucher = await tx.voucher.findFirst({
             where: {
               workspaceId: qr.workspace.id,
               subscriberId: subscriber.id,
               qrCodeId: qr.id,
-              status: 'ISSUED',
+              status: { in: ['ISSUED', 'REDEEMED'] },
             },
             orderBy: { createdAt: 'desc' },
-            select: { id: true, code: true },
+            select: { id: true, code: true, status: true },
           });
 
           const alreadyIssued = Boolean(voucher);
+          const alreadyRedeemed = voucher?.status === 'REDEEMED';
           if (!voucher) {
             voucher = await tx.voucher.create({
               data: {
@@ -200,11 +288,14 @@ export async function POST(
                 status: 'ISSUED',
                 expiresAt: qr.expiresAt,
               },
-              select: { id: true, code: true },
+              select: { id: true, code: true, status: true },
             });
           }
 
           let welcomeQueued = false;
+          let outboundMessageId: string | null = null;
+          let alignedBodyVariables: string[] = [];
+
           if (!alreadyIssued) {
             const idempotencyKey = `vip_welcome:${qr.workspace.id}:${subscriber.id}:${voucher.id}`;
             const bodyText = buildWelcomeMessagePreview({
@@ -215,7 +306,15 @@ export async function POST(
               googleReviewUrl: safeReviewUrl,
             });
 
-            await tx.outboundMessage.upsert({
+            alignedBodyVariables = welcomeTemplate
+              ? alignTemplateBodyVariables(
+                  welcomeTemplate.bodyText,
+                  [firstName, voucher.code, qr.perkTitle],
+                  firstName
+                )
+              : [firstName, voucher.code, qr.perkTitle];
+
+            const outbound = await tx.outboundMessage.upsert({
               where: { idempotencyKey },
               update: {},
               create: {
@@ -227,31 +326,42 @@ export async function POST(
                 channel: 'WHATSAPP_CLOUD_API',
                 messageKind: 'VIP_WELCOME',
                 bodyText,
-                templateParams: { bodyVariables: [firstName, voucher.code, qr.perkTitle] },
+                templateParams: { bodyVariables: alignedBodyVariables },
                 status: vipAccount && welcomeTemplate ? 'QUEUED' : 'PENDING_APPROVAL',
                 idempotencyKey,
                 scheduledAt: now,
               },
+              select: { id: true },
             });
+            outboundMessageId = outbound.id;
             welcomeQueued = Boolean(vipAccount && welcomeTemplate);
           }
 
           await tx.auditLog.create({
             data: {
               workspaceId: qr.workspace.id,
-              action: hasWorkspaceStop ? 'subscriber.qr_re_opted_in' : 'subscriber.qr_opted_in',
+              action: 'subscriber.qr_opted_in',
               targetType: 'Subscriber',
               targetId: subscriber.id,
               metadata: {
                 qrCode: qr.code,
                 phoneMasked: maskPhoneForLog(phoneE164),
                 alreadyIssued,
+                alreadyRedeemed,
                 welcomeQueued,
               },
             },
           });
 
-          return { voucher, alreadyIssued, welcomeQueued };
+          return {
+            subscriberId: subscriber.id,
+            voucher,
+            alreadyIssued,
+            alreadyRedeemed,
+            welcomeQueued,
+            outboundMessageId,
+            alignedBodyVariables,
+          };
         });
         break;
       } catch (err: unknown) {
@@ -265,6 +375,31 @@ export async function POST(
       throw new Error('Failed to issue voucher after retries');
     }
 
+    // Send transactional dinner-table VIP_WELCOME immediately after response (falls back to QUEUED on transient error).
+    if (txResult.welcomeQueued && txResult.outboundMessageId && vipAccount && welcomeTemplate) {
+      const dispatchPayload = {
+        outboundMessageId: txResult.outboundMessageId,
+        whatsappAccountId: vipAccount.id,
+        templateId: welcomeTemplate.id,
+        recipientPhoneE164: phoneE164,
+        subscriberId: txResult.subscriberId,
+        bodyVariables: txResult.alignedBodyVariables,
+      };
+      after(async () => {
+        try {
+          await dispatchWelcomeImmediately(dispatchPayload);
+        } catch (err) {
+          console.warn(
+            JSON.stringify({
+              event: 'qr.welcome_immediate_dispatch_error',
+              outboundMessageId: dispatchPayload.outboundMessageId,
+              error: err instanceof Error ? err.message.slice(0, 200) : 'Unknown error',
+            })
+          );
+        }
+      });
+    }
+
     return NextResponse.json(
       {
         workspaceName: qr.workspace.name,
@@ -273,6 +408,7 @@ export async function POST(
         termsText: qr.termsText,
         voucherCode: txResult.voucher.code,
         alreadyIssued: txResult.alreadyIssued,
+        alreadyRedeemed: txResult.alreadyRedeemed,
         welcomeQueued: txResult.welcomeQueued,
         googleReviewUrl: safeReviewUrl,
       },

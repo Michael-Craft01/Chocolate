@@ -101,10 +101,34 @@ export async function POST(
 
     const existing = await prisma.venueMedia.findUnique({
       where: { sha256 },
-      select: { sha256: true, mimeType: true, sizeBytes: true },
+      select: { sha256: true, workspaceId: true, mimeType: true, sizeBytes: true },
     });
 
     if (existing) {
+      await prisma.$transaction(async (tx) => {
+        if (existing.workspaceId === null) {
+          await tx.venueMedia.updateMany({
+            where: { sha256, workspaceId: null },
+            data: { workspaceId: workspace.id },
+          });
+        }
+        await tx.auditLog.create({
+          data: {
+            workspaceId: workspace.id,
+            actorUserId: auth.ctx.id,
+            action: 'workspace.media_uploaded',
+            targetType: 'VenueMedia',
+            targetId: sha256,
+            metadata: {
+              sha256,
+              mimeType: existing.mimeType,
+              sizeBytes: existing.sizeBytes,
+              deduplicated: true,
+            },
+          },
+        });
+      });
+
       return NextResponse.json({
         sha256: existing.sha256,
         url,

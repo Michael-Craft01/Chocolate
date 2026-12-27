@@ -1,7 +1,8 @@
 import prisma from './lib/prisma.js';
 import { logger } from './lib/logger.js';
-import { createAndRunCampaignCycle, runCampaignCycle } from './services/discoveryEngine.js';
+import { createAndRunCampaignCycle, resetExpiredDailyQuotas, runCampaignCycle } from './services/discoveryEngine.js';
 import { cleanupStaleCycles } from './services/databaseCleanup.js';
+import { scraper } from './services/scraper.js';
 
 // Headless lead discovery runner (invoked by GitHub Actions or manual CLI run).
 // CAMPAIGN_ID=id   -> run only a specific campaign (used by repository_dispatch)
@@ -32,10 +33,12 @@ async function runTargetedCampaign(campaignId: string, existingCycleRunId?: stri
         process.exit(0);
     }
 
+    await resetExpiredDailyQuotas();
+
     if (existingCycleRunId) {
         await runCampaignCycle(existingCycleRunId);
     } else {
-        await createAndRunCampaignCycle(campaign.id, campaign.userId, 'MANUAL');
+        await createAndRunCampaignCycle(campaign.id, campaign.userId, 'MANUAL', { awaitCompletion: true });
     }
 
     logger.info(`[Engine] Targeted run for campaign ${campaignId} complete.`);
@@ -43,6 +46,8 @@ async function runTargetedCampaign(campaignId: string, existingCycleRunId?: stri
 
 async function runSweep() {
     logger.info('Engine started in headless sweep mode.');
+
+    await resetExpiredDailyQuotas();
 
     await cleanupStaleCycles(false).catch((err: unknown) =>
         logger.error({ err }, 'Stale cycle cleanup failed in sweep run')
@@ -98,7 +103,7 @@ async function runSweep() {
             if (shouldSweep) {
                 try {
                     logger.info(`Triggering discovery sweep for campaign: "${campaign.name}" (${campaign.id})`);
-                    await createAndRunCampaignCycle(campaign.id, campaign.userId, 'SYSTEM');
+                    await createAndRunCampaignCycle(campaign.id, campaign.userId, 'SYSTEM', { awaitCompletion: true });
                 } catch (err: unknown) {
                     const message = err instanceof Error ? err.message : String(err);
                     logger.warn({ err: message, campaignId: campaign.id }, 'Campaign sweep skipped');
@@ -113,14 +118,18 @@ async function runSweep() {
 }
 
 async function startEngine() {
-    if (TARGET_CAMPAIGN_ID) {
-        logger.info(`Engine started in TARGETED mode. Campaign: ${TARGET_CAMPAIGN_ID}`);
-        await runTargetedCampaign(TARGET_CAMPAIGN_ID, CYCLE_RUN_ID);
-    } else {
-        await runSweep();
+    try {
+        if (TARGET_CAMPAIGN_ID) {
+            logger.info(`Engine started in TARGETED mode. Campaign: ${TARGET_CAMPAIGN_ID}`);
+            await runTargetedCampaign(TARGET_CAMPAIGN_ID, CYCLE_RUN_ID);
+        } else {
+            await runSweep();
+        }
+    } finally {
+        await scraper.close().catch(() => undefined);
+        await prisma.$disconnect().catch(() => undefined);
     }
 
-    await prisma.$disconnect();
     process.exit(0);
 }
 

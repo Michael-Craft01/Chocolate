@@ -70,6 +70,8 @@ export async function POST(
       bodyText: validated.data.bodyText,
       draftId: validated.data.draftId,
       nextStage: validated.data.nextStage,
+      templateId: validated.data.templateId,
+      templateBodyVariables: validated.data.templateBodyVariables,
     });
 
     return NextResponse.json({
@@ -80,8 +82,13 @@ export async function POST(
   } catch (err) {
     if (err instanceof WhatsAppSendError) {
       return NextResponse.json(
-        { error: err.message, suppressed: err.suppressed },
-        { status: err.suppressed ? 409 : 422 }
+        {
+          error: err.message,
+          suppressed: err.suppressed,
+          windowExpired: err.metaErrorCode === 131047,
+          metaErrorCode: err.metaErrorCode ?? null,
+        },
+        { status: err.suppressed ? 409 : err.httpStatus ?? 422 }
       );
     }
     const msg = err instanceof Error ? err.message : 'Failed to send reply';

@@ -311,6 +311,17 @@ test('pipeline API validators enforce dual-track rules and max-3 cap', () => {
   assert.equal(validateManualFlagInput({ code: 'vip_table', severity: 'HIGH', reason: 'Group' }).ok, true);
   assert.equal(validateFlagPatchInput({ status: 'RESOLVED', resumeAutomation: true }).ok, true);
   assert.equal(validateReplyInput({ action: 'SEND_REPLY', bodyText: 'Hello!' }).ok, true);
+  assert.equal(validateReplyInput({ action: 'SEND_REPLY', bodyText: '   ' }).ok, false);
+  const tplReply = validateReplyInput({
+    action: 'SEND_REPLY',
+    templateId: 'tpl_reopen_1',
+    templateBodyVariables: ['Rudo', 'Friday Dinner'],
+  });
+  assert.equal(tplReply.ok, true);
+  if (tplReply.ok && tplReply.data.action === 'SEND_REPLY') {
+    assert.equal(tplReply.data.templateId, 'tpl_reopen_1');
+    assert.deepEqual(tplReply.data.templateBodyVariables, ['Rudo', 'Friday Dinner']);
+  }
   assert.equal(
     validateSimulateInput({ audienceTrack: 'VIP_NFC_DINER', sampleMessage: 'Table for 4?' }).ok,
     true

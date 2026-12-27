@@ -1,5 +1,6 @@
 import { chromium } from 'playwright';
 import { logger } from '../lib/logger.js';
+import { assertSafeCrawlUrl, isSameSiteCrawlTarget, UnsafeUrlError } from '../lib/urlSecurity.js';
 
 export class ContactExtractor {
     async extract(url: string): Promise<{
@@ -12,9 +13,21 @@ export class ContactExtractor {
     }> {
         if (!url) return {};
 
+        let safeBaseUrl: URL;
+        try {
+            safeBaseUrl = await assertSafeCrawlUrl(url);
+        } catch (err) {
+            logger.warn(
+                { url, reason: err instanceof UnsafeUrlError ? err.message : String(err) },
+                '[HUNGRY] Blocked unsafe URL prior to browser launch (SSRF guard)'
+            );
+            return {};
+        }
+
         // Block known junk domains that will never have contact info
         const blocked = ['google.com', 'facebook.com', 'instagram.com', 'twitter.com', 'linkedin.com', 'youtube.com', 'apple.com', 'microsoft.com'];
-        if (blocked.some(d => url.includes(d))) return {};
+        const normalizedHost = safeBaseUrl.hostname.toLowerCase();
+        if (blocked.some(d => normalizedHost === d || normalizedHost.endsWith(`.${d}`))) return {};
 
         let browser;
         try {
@@ -24,12 +37,48 @@ export class ContactExtractor {
             });
             const page = await context.newPage();
 
-            logger.info(`[HUNGRY] Deep-diving into ${url}...`);
+            // Intercept every outbound browser request to prevent SSRF via 302 redirects, iframes, or subresources.
+            // Cache per-host DNS safety checks for the lifetime of this single page visit to avoid redundant lookups.
+            const hostSafetyCache = new Map<string, boolean>();
+            await page.route('**/*', async (route) => {
+                const reqUrl = route.request().url();
+                let parsedReq: URL;
+                try {
+                    parsedReq = new URL(reqUrl);
+                } catch {
+                    await route.abort('blockedbyclient');
+                    return;
+                }
+                if (parsedReq.protocol !== 'http:' && parsedReq.protocol !== 'https:') {
+                    await route.abort('blockedbyclient');
+                    return;
+                }
+                const cacheKey = `${parsedReq.protocol}//${parsedReq.hostname.toLowerCase()}`;
+                let isSafe = hostSafetyCache.get(cacheKey);
+                if (isSafe === undefined) {
+                    try {
+                        await assertSafeCrawlUrl(reqUrl);
+                        isSafe = true;
+                    } catch {
+                        isSafe = false;
+                    }
+                    hostSafetyCache.set(cacheKey, isSafe);
+                }
+                if (!isSafe) {
+                    logger.warn({ reqUrl }, '[HUNGRY] Aborted unsafe redirect/request (SSRF guard)');
+                    await route.abort('blockedbyclient');
+                    return;
+                }
+                await route.continue();
+            });
+
+            const safeUrlString = safeBaseUrl.toString();
+            logger.info(`[HUNGRY] Deep-diving into ${safeUrlString}...`);
 
             try {
-                await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 25000 });
+                await page.goto(safeUrlString, { waitUntil: 'domcontentloaded', timeout: 25000 });
             } catch {
-                await page.goto(url, { waitUntil: 'commit', timeout: 15000 }).catch(() => {});
+                await page.goto(safeUrlString, { waitUntil: 'commit', timeout: 15000 }).catch(() => {});
             }
             await page.waitForTimeout(1500);
 
@@ -261,14 +310,19 @@ export class ContactExtractor {
 
                 const pagesToScan = candidateLinks.filter(link => {
                     const cleanLink = link.replace(/\/$/, '');
-                    const cleanUrl = url.replace(/\/$/, '');
-                    return cleanLink !== cleanUrl;
+                    const cleanUrl = safeUrlString.replace(/\/$/, '');
+                    return cleanLink !== cleanUrl && isSameSiteCrawlTarget(safeBaseUrl, link);
                 }).slice(0, 4);
 
                 logger.info(`[HUNGRY] Email missing on home page. Sourcing ${pagesToScan.length} candidate sub-pages...`);
 
                 for (const subPage of pagesToScan) {
                     if (email) break;
+                    try {
+                        await assertSafeCrawlUrl(subPage);
+                    } catch {
+                        continue;
+                    }
                     logger.info(`[HUNGRY] Scanning sub-page: ${subPage}`);
                     try {
                         await page.goto(subPage, { waitUntil: 'domcontentloaded', timeout: 12000 }).catch(() => {});

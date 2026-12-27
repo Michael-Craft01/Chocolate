@@ -1,23 +1,27 @@
 import { NextRequest, NextResponse } from 'next/server';
+import type { Prisma } from '@prisma/client';
 import prisma from '@/lib/prisma';
-import { getAuthUser, authError } from '@/lib/api-auth';
+import { requireAuth } from '@/lib/server/auth';
+import { parsePositiveIntParam } from '@/lib/server/csvSecurity';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
-  const user = await getAuthUser(req);
-  if (!user) return authError();
+  const auth = await requireAuth(req);
+  if (auth.error) return auth.error;
 
   try {
     const { searchParams } = new URL(req.url);
-    const campaignId = searchParams.get('campaignId') || undefined;
-    const page = parseInt(searchParams.get('page') || '1');
-    const limit = parseInt(searchParams.get('limit') || '50');
+    const campaignId = searchParams.get('campaignId')?.trim() || undefined;
+    const page = parsePositiveIntParam(searchParams.get('page'), { fallback: 1, min: 1, max: 10000 });
+    const limit = parsePositiveIntParam(searchParams.get('limit'), { fallback: 50, min: 1, max: 100 });
 
-    const where = { 
-      campaign: { 
-        userId: user.id,
-        ...(campaignId ? { id: campaignId } : {})
-      } 
+    const campaignFilter: Prisma.CampaignWhereInput = {
+      ...(auth.ctx.role === 'ADMIN' ? {} : { userId: auth.ctx.id }),
+      ...(campaignId ? { id: campaignId } : {}),
     };
+    const where: Prisma.LeadWhereInput = { campaign: campaignFilter };
 
     const [leads, totalLeads] = await Promise.all([
       prisma.lead.findMany({

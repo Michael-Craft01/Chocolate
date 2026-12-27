@@ -37,52 +37,99 @@ export async function GET(req: NextRequest) {
 
     const baseUrl = getFrontendBaseUrl(req);
     const now = new Date();
-    const enriched = await Promise.all(
-      workspaces.map(async ({ qrCodes, ...ws }) => {
-        const dayStartUtc = computeLocalDayStartUtc(ws.timezone || 'Africa/Harare', now);
-        const accounts = await Promise.all(
-          ws.whatsappAccounts.map(async (acc) => {
-            const [sentToday, queuedCount] = await Promise.all([
-              prisma.outboundMessage.count({
-                where: {
-                  whatsappAccountId: acc.id,
-                  OR: [
-                    { status: 'SENDING' },
-                    { status: { in: ['SENT', 'DELIVERED', 'READ'] }, sentAt: { gte: dayStartUtc } },
-                  ],
-                },
-              }),
-              prisma.outboundMessage.count({
-                where: { whatsappAccountId: acc.id, status: 'QUEUED' },
-              }),
-            ]);
-            return {
-              ...redactWhatsAppAccount(acc as unknown as Record<string, unknown>),
-              sentToday,
-              queuedCount,
-              recommendedGap: recommendGapRange(
-                acc.dailySendCap,
-                acc.sendWindowStartHour,
-                acc.sendWindowEndHour
-              ),
-            };
-          })
-        );
 
-        const firstQr = qrCodes[0] ?? (await ensureWorkspaceQrCode(prisma, ws));
+    const allAccountIds = workspaces.flatMap((ws) => ws.whatsappAccounts.map((acc) => acc.id));
+
+    // Batch aggregate counts across all WhatsApp accounts instead of 2*M per-account queries.
+    const queuedMap = new Map<string, number>();
+    const sendingMap = new Map<string, number>();
+    const sentTodayMap = new Map<string, number>();
+
+    if (allAccountIds.length > 0) {
+      // Group accounts by workspace local day start so sentToday is timezone-accurate with minimal queries.
+      const accountsByDayStart = new Map<number, { dayStartUtc: Date; accountIds: string[] }>();
+      for (const ws of workspaces) {
+        if (ws.whatsappAccounts.length === 0) continue;
+        const dayStartUtc = computeLocalDayStartUtc(ws.timezone || 'Africa/Harare', now);
+        const key = dayStartUtc.getTime();
+        const bucket = accountsByDayStart.get(key) ?? { dayStartUtc, accountIds: [] };
+        for (const acc of ws.whatsappAccounts) {
+          bucket.accountIds.push(acc.id);
+        }
+        accountsByDayStart.set(key, bucket);
+      }
+
+      const [queuedGroups, sendingGroups, ...sentTodayGroups] = await Promise.all([
+        prisma.outboundMessage.groupBy({
+          by: ['whatsappAccountId'],
+          where: { whatsappAccountId: { in: allAccountIds }, status: 'QUEUED' },
+          _count: { _all: true },
+        }),
+        prisma.outboundMessage.groupBy({
+          by: ['whatsappAccountId'],
+          where: { whatsappAccountId: { in: allAccountIds }, status: 'SENDING' },
+          _count: { _all: true },
+        }),
+        ...Array.from(accountsByDayStart.values()).map((bucket) =>
+          prisma.outboundMessage.groupBy({
+            by: ['whatsappAccountId'],
+            where: {
+              whatsappAccountId: { in: bucket.accountIds },
+              status: { in: ['SENT', 'DELIVERED', 'READ'] },
+              sentAt: { gte: bucket.dayStartUtc },
+            },
+            _count: { _all: true },
+          })
+        ),
+      ]);
+
+      for (const g of queuedGroups) {
+        if (g.whatsappAccountId) queuedMap.set(g.whatsappAccountId, g._count._all);
+      }
+      for (const g of sendingGroups) {
+        if (g.whatsappAccountId) sendingMap.set(g.whatsappAccountId, g._count._all);
+      }
+      for (const groupList of sentTodayGroups) {
+        for (const g of groupList) {
+          if (g.whatsappAccountId) {
+            sentTodayMap.set(g.whatsappAccountId, (sentTodayMap.get(g.whatsappAccountId) ?? 0) + g._count._all);
+          }
+        }
+      }
+    }
+
+    const enriched = workspaces.map(({ qrCodes, ...ws }) => {
+      const accounts = ws.whatsappAccounts.map((acc) => {
+        const sentToday = (sentTodayMap.get(acc.id) ?? 0) + (sendingMap.get(acc.id) ?? 0);
+        const queuedCount = queuedMap.get(acc.id) ?? 0;
         return {
-          ...ws,
-          whatsappAccounts: accounts,
-          primaryQr: {
-            id: firstQr.id,
-            code: firstQr.code,
-            label: firstQr.label,
-            perkTitle: firstQr.perkTitle,
-            publicUrl: buildPublicOptInUrl(baseUrl, firstQr.code),
-          },
+          ...redactWhatsAppAccount(acc as unknown as Record<string, unknown>),
+          sentToday,
+          queuedCount,
+          recommendedGap: recommendGapRange(
+            acc.dailySendCap,
+            acc.sendWindowStartHour,
+            acc.sendWindowEndHour
+          ),
         };
-      })
-    );
+      });
+
+      // Pure read: never mutate QR rows inside GET.
+      const firstQr = qrCodes[0] ?? null;
+      return {
+        ...ws,
+        whatsappAccounts: accounts,
+        primaryQr: firstQr
+          ? {
+              id: firstQr.id,
+              code: firstQr.code,
+              label: firstQr.label,
+              perkTitle: firstQr.perkTitle,
+              publicUrl: buildPublicOptInUrl(baseUrl, firstQr.code),
+            }
+          : null,
+      };
+    });
 
     return NextResponse.json(enriched);
   } catch (err) {

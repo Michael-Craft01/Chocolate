@@ -1757,6 +1757,8 @@ export type ValidatedReplyAction =
       bodyText: string;
       draftId: string | null;
       nextStage: PipelineStageValue | null;
+      templateId: string | null;
+      templateBodyVariables: string[];
     }
   | {
       action: 'DISMISS_DRAFT';
@@ -1780,10 +1782,21 @@ export function validateReplyInput(
     return { ok: false, error: 'action must be SEND_REPLY or DISMISS_DRAFT' };
   }
 
+  const templateId =
+    typeof raw.templateId === 'string' && raw.templateId.trim() ? raw.templateId.trim() : null;
+
   const bodyText = typeof raw.bodyText === 'string' ? sanitizeReplyText(raw.bodyText) : '';
-  if (!bodyText) {
-    return { ok: false, error: 'bodyText is required' };
+  if (!bodyText && !templateId) {
+    return { ok: false, error: 'bodyText or templateId is required' };
   }
+
+  const templateBodyVariables = Array.isArray(raw.templateBodyVariables)
+    ? raw.templateBodyVariables
+        .filter((v): v is string => typeof v === 'string')
+        .map((v) => sanitizeReplyText(v, 500))
+        .filter(Boolean)
+        .slice(0, 10)
+    : [];
 
   const draftId =
     typeof raw.draftId === 'string' && raw.draftId.trim() ? raw.draftId.trim() : null;
@@ -1798,7 +1811,14 @@ export function validateReplyInput(
 
   return {
     ok: true,
-    data: { action: 'SEND_REPLY', bodyText, draftId, nextStage },
+    data: {
+      action: 'SEND_REPLY',
+      bodyText,
+      draftId,
+      nextStage,
+      templateId,
+      templateBodyVariables,
+    },
   };
 }
 

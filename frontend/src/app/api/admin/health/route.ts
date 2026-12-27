@@ -11,31 +11,71 @@ export async function GET(req: NextRequest) {
   if (auth.error) return auth.error;
 
   try {
-    const last24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const now = new Date();
+    const last24h = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    const stuckCycleCutoff = new Date(now.getTime() - 3 * 60 * 60 * 1000);
+    const tokenExpiryWarningCutoff = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+
     const [
       queuedCount,
       sendingCount,
+      pendingApprovalCount,
       sentLast24h,
       failedLast24h,
       restrictedAccounts,
+      expiringTokens,
       staleCoexistence,
+      runningCyclesCount,
+      stuckCyclesCount,
+      failedCyclesLast24h,
+      activeSequencesCount,
+      failedSequencesCount,
       recentAuditLogs,
     ] = await Promise.all([
       prisma.outboundMessage.count({ where: { status: 'QUEUED' } }),
       prisma.outboundMessage.count({ where: { status: 'SENDING' } }),
+      prisma.outboundMessage.count({ where: { status: 'PENDING_APPROVAL' } }),
       prisma.outboundMessage.count({ where: { status: { in: ['SENT', 'DELIVERED', 'READ'] }, sentAt: { gte: last24h } } }),
       prisma.outboundMessage.count({ where: { status: 'FAILED', updatedAt: { gte: last24h } } }),
       prisma.whatsAppAccount.findMany({
         where: { status: 'RESTRICTED' },
         select: { id: true, workspaceId: true, displayPhoneNumber: true, workspace: { select: { name: true } } },
       }),
+      prisma.whatsAppAccount.findMany({
+        where: {
+          status: 'CONNECTED',
+          tokenExpiresAt: { lte: tokenExpiryWarningCutoff },
+        },
+        select: {
+          id: true,
+          workspaceId: true,
+          displayPhoneNumber: true,
+          tokenExpiresAt: true,
+          workspace: { select: { name: true } },
+        },
+      }),
       findStaleCoexistenceAccounts(),
+      prisma.cycleRun.count({ where: { status: 'RUNNING' } }),
+      prisma.cycleRun.count({ where: { status: 'RUNNING', startedAt: { lt: stuckCycleCutoff } } }),
+      prisma.cycleRun.count({ where: { status: 'FAILED', completedAt: { gte: last24h } } }),
+      prisma.outboundSequence.count({ where: { status: 'ACTIVE' } }),
+      prisma.outboundSequence.count({ where: { status: 'FAILED' } }),
       prisma.auditLog.findMany({ orderBy: { createdAt: 'desc' }, take: 25 }),
     ]);
 
     return NextResponse.json({
-      queue: { queuedCount, sendingCount, sentLast24h, failedLast24h },
+      queue: { queuedCount, sendingCount, pendingApprovalCount, sentLast24h, failedLast24h },
+      cycles: {
+        runningCount: runningCyclesCount,
+        stuckRunningCount: stuckCyclesCount,
+        failedLast24h: failedCyclesLast24h,
+      },
+      sequences: {
+        activeCount: activeSequencesCount,
+        failedCount: failedSequencesCount,
+      },
       restrictedAccounts,
+      expiringTokens,
       staleCoexistence,
       recentAuditLogs,
     });

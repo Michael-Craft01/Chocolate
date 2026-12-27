@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { after, NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { timingSafeEqualString, verifyMetaWebhookSignature } from '@/lib/server/crypto';
 import { getPrismaErrorCode } from '@/lib/server/http';
@@ -92,7 +92,61 @@ async function handleStatusEvent(event: WebhookStatusEvent): Promise<void> {
   });
 }
 
-async function handleInboundEvent(event: WebhookInboundEvent): Promise<void> {
+interface DeferredPipelineJob {
+  workspaceId: string;
+  whatsappAccountId: string;
+  inboundMessageId: string;
+  fromPhoneE164: string;
+  contactName?: string;
+  subscriberId: string | null;
+  leadId: string | null;
+  bodyText: string | null;
+  isOptOut: boolean;
+  receivedAt: Date;
+}
+
+async function findMatchingLeadId(
+  workspaceId: string,
+  fromPhoneE164: string,
+  countryCode: string
+): Promise<string | null> {
+  // Fast path: exact E.164 match
+  const exact = await prisma.lead.findFirst({
+    where: {
+      campaign: { workspaceId },
+      business: { phone: fromPhoneE164 },
+    },
+    orderBy: { createdAt: 'desc' },
+    select: { id: true },
+  });
+  if (exact) return exact.id;
+
+  // Fallback for legacy un-normalized scraped phones (e.g. "077 123 4567" or "+263 77 123 4567"):
+  // match on the last 4 digits in SQL, then verify strict E.164 equality in JS.
+  const digits = fromPhoneE164.replace(/\D/g, '');
+  const tail4 = digits.slice(-4);
+  if (tail4.length < 4) return null;
+
+  const candidates = await prisma.lead.findMany({
+    where: {
+      campaign: { workspaceId },
+      business: { phone: { endsWith: tail4 } },
+    },
+    orderBy: { createdAt: 'desc' },
+    take: 50,
+    select: { id: true, business: { select: { phone: true } } },
+  });
+
+  for (const c of candidates) {
+    const normalized = tryNormalizePhoneToE164(c.business?.phone ?? '', countryCode || 'ZW');
+    if (normalized && normalized === fromPhoneE164) {
+      return c.id;
+    }
+  }
+  return null;
+}
+
+async function handleInboundEvent(event: WebhookInboundEvent): Promise<DeferredPipelineJob | null> {
   const account = await prisma.whatsAppAccount.findUnique({
     where: { phoneNumberId: event.phoneNumberId },
     include: { workspace: { select: { id: true, countryCode: true } } },
@@ -100,35 +154,33 @@ async function handleInboundEvent(event: WebhookInboundEvent): Promise<void> {
 
   if (!account) {
     console.warn(JSON.stringify({ event: 'webhook.unknown_phone_number_id', phoneNumberId: event.phoneNumberId }));
-    return;
+    return null;
   }
 
+  const webhookNow = new Date();
   await prisma.whatsAppAccount.update({
     where: { id: account.id },
-    data: { lastWebhookAt: new Date() },
+    data: {
+      lastWebhookAt: webhookNow,
+      ...(account.connectionType === 'COEXISTENCE' ? { lastAppActiveAt: webhookNow } : {}),
+    },
   });
 
-  const fromPhoneE164 = tryNormalizePhoneToE164(event.fromRaw, account.workspace.countryCode || 'ZW');
+  const countryCode = account.workspace.countryCode || 'ZW';
+  const fromPhoneE164 = tryNormalizePhoneToE164(event.fromRaw, countryCode);
   if (!fromPhoneE164) {
     console.warn(JSON.stringify({ event: 'webhook.invalid_sender_phone', accountId: account.id }));
-    return;
+    return null;
   }
 
   const optOut = isOptOutKeyword(event.bodyText);
 
-  const [subscriber, matchingLead] = await Promise.all([
+  const [subscriber, matchingLeadId] = await Promise.all([
     prisma.subscriber.findUnique({
       where: { workspaceId_phoneE164: { workspaceId: account.workspaceId, phoneE164: fromPhoneE164 } },
       select: { id: true },
     }),
-    prisma.lead.findFirst({
-      where: {
-        campaign: { workspaceId: account.workspaceId },
-        business: { phone: fromPhoneE164 },
-      },
-      orderBy: { createdAt: 'desc' },
-      select: { id: true },
-    }),
+    findMatchingLeadId(account.workspaceId, fromPhoneE164, countryCode),
   ]);
 
   let createdInboundId: string | null = null;
@@ -138,7 +190,7 @@ async function handleInboundEvent(event: WebhookInboundEvent): Promise<void> {
         workspaceId: account.workspaceId,
         whatsappAccountId: account.id,
         subscriberId: subscriber?.id ?? null,
-        leadId: matchingLead?.id ?? null,
+        leadId: matchingLeadId,
         fromPhoneE164,
         metaMessageId: event.metaMessageId,
         messageType: event.messageType,
@@ -152,13 +204,13 @@ async function handleInboundEvent(event: WebhookInboundEvent): Promise<void> {
     createdInboundId = createdInbound.id;
   } catch (err: unknown) {
     if (getPrismaErrorCode(err) === 'P2002') {
-      return;
+      return null;
     }
     throw err;
   }
 
+  const now = new Date();
   if (optOut) {
-    const now = new Date();
     await prisma.$transaction(async (tx) => {
       await tx.suppressionEntry.upsert({
         where: { workspaceId_phoneE164: { workspaceId: account.workspaceId, phoneE164: fromPhoneE164 } },
@@ -194,6 +246,20 @@ async function handleInboundEvent(event: WebhookInboundEvent): Promise<void> {
         },
       });
 
+      await tx.outboundSequence.updateMany({
+        where: {
+          workspaceId: account.workspaceId,
+          contactPhoneE164: fromPhoneE164,
+          status: { in: ['ACTIVE', 'PAUSED'] },
+        },
+        data: {
+          status: 'OPTED_OUT',
+          nextTouchDueAt: null,
+          stoppedAt: now,
+          stopReason: 'Recipient opted out via STOP',
+        },
+      });
+
       await tx.auditLog.create({
         data: {
           workspaceId: account.workspaceId,
@@ -216,33 +282,52 @@ async function handleInboundEvent(event: WebhookInboundEvent): Promise<void> {
         phone: maskPhoneForLog(fromPhoneE164),
       })
     );
+  } else {
+    // Immediate atomic stop-on-reply BEFORE returning 200 OK so deferred AI failures
+    // can never leave automated sequence follow-ups running against a replying contact.
+    await prisma.$transaction([
+      prisma.outboundSequence.updateMany({
+        where: {
+          workspaceId: account.workspaceId,
+          contactPhoneE164: fromPhoneE164,
+          status: { in: ['ACTIVE', 'PAUSED'] },
+        },
+        data: {
+          status: 'REPLIED_HANDED_OFF',
+          nextTouchDueAt: null,
+          stoppedAt: now,
+          stopReason: 'Lead replied; handed off to Meta Business Suite / restaurant staff',
+        },
+      }),
+      prisma.outboundMessage.updateMany({
+        where: {
+          workspaceId: account.workspaceId,
+          recipientPhoneE164: fromPhoneE164,
+          sequenceId: { not: null },
+          status: { in: ['PENDING_APPROVAL', 'APPROVED', 'QUEUED'] },
+        },
+        data: {
+          status: 'CANCELED',
+          lastError: 'Lead replied; remaining outbound sequence canceled',
+        },
+      }),
+    ]);
   }
 
-  if (createdInboundId) {
-    try {
-      await processInboundPipelineMessage({
-        workspaceId: account.workspaceId,
-        whatsappAccountId: account.id,
-        inboundMessageId: createdInboundId,
-        fromPhoneE164,
-        contactName: event.contactName,
-        subscriberId: subscriber?.id ?? null,
-        leadId: matchingLead?.id ?? null,
-        bodyText: event.bodyText,
-        isOptOut: optOut,
-        receivedAt: event.receivedAt,
-      });
-    } catch (err) {
-      console.error(
-        JSON.stringify({
-          event: 'pipeline.inbound_processing_failed',
-          workspaceId: account.workspaceId,
-          inboundMessageId: createdInboundId,
-          error: err instanceof Error ? err.message.slice(0, 250) : String(err),
-        })
-      );
-    }
-  }
+  if (!createdInboundId) return null;
+
+  return {
+    workspaceId: account.workspaceId,
+    whatsappAccountId: account.id,
+    inboundMessageId: createdInboundId,
+    fromPhoneE164,
+    contactName: event.contactName,
+    subscriberId: subscriber?.id ?? null,
+    leadId: matchingLeadId,
+    bodyText: event.bodyText,
+    isOptOut: optOut,
+    receivedAt: event.receivedAt,
+  };
 }
 
 async function handleQualityEvent(event: WebhookQualityEvent): Promise<void> {
@@ -304,9 +389,12 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  const deferredPipelineJobs: DeferredPipelineJob[] = [];
+
   for (const inboundEvent of parsed.inboundMessages) {
     try {
-      await handleInboundEvent(inboundEvent);
+      const job = await handleInboundEvent(inboundEvent);
+      if (job) deferredPipelineJobs.push(job);
     } catch (err) {
       console.error('Failed processing WA inbound event:', err instanceof Error ? err.message : err);
     }
@@ -318,6 +406,27 @@ export async function POST(req: NextRequest) {
     } catch (err) {
       console.error('Failed processing WA quality event:', err instanceof Error ? err.message : err);
     }
+  }
+
+  // Run slower Gemini AI classification, alert webhooks, and optional auto-replies AFTER
+  // returning a fast 200 OK to Meta so webhooks never time out or trigger retry storms.
+  if (deferredPipelineJobs.length > 0) {
+    after(async () => {
+      for (const job of deferredPipelineJobs) {
+        try {
+          await processInboundPipelineMessage(job);
+        } catch (err) {
+          console.error(
+            JSON.stringify({
+              event: 'pipeline.inbound_processing_failed',
+              workspaceId: job.workspaceId,
+              inboundMessageId: job.inboundMessageId,
+              error: err instanceof Error ? err.message.slice(0, 250) : String(err),
+            })
+          );
+        }
+      }
+    });
   }
 
   return NextResponse.json({ received: true });

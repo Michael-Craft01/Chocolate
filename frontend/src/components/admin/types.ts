@@ -68,10 +68,27 @@ export interface AdminHealth {
   queue: {
     queuedCount: number;
     sendingCount: number;
+    pendingApprovalCount?: number;
     sentLast24h: number;
     failedLast24h: number;
   };
+  cycles?: {
+    runningCount: number;
+    stuckRunningCount: number;
+    failedLast24h: number;
+  };
+  sequences?: {
+    activeCount: number;
+    failedCount: number;
+  };
   restrictedAccounts: Array<{ id: string; displayPhoneNumber: string; workspace: { name: string } }>;
+  expiringTokens?: Array<{
+    id: string;
+    workspaceId: string;
+    displayPhoneNumber: string;
+    tokenExpiresAt: string | null;
+    workspace: { name: string };
+  }>;
   staleCoexistence: Array<{ id: string; displayPhoneNumber: string; workspace: { name: string } }>;
   recentAuditLogs?: AuditLogRow[];
 }

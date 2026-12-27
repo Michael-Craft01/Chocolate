@@ -1,19 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
-import { getAuthUser, authError } from '@/lib/api-auth';
-import { normalizePhoneToE164, PhoneValidationError } from '@/lib/server/phone';
+import { requireAuth } from '@/lib/server/auth';
+import { normalizePhoneToE164, PhoneValidationError, tryNormalizePhoneToE164 } from '@/lib/server/phone';
+import { alignTemplateBodyVariables } from '@/lib/server/whatsappHelpers';
 import { LeadStatus } from '@prisma/client';
 
 export const dynamic = 'force-dynamic';
-
-function escapeHtml(value: string) {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
 
 function cleanOutreachMessage(text: string) {
   let cleaned = (text || '')
@@ -38,8 +30,8 @@ export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const user = await getAuthUser(req);
-  if (!user) return authError();
+  const auth = await requireAuth(req);
+  if (auth.error) return auth.error;
 
   const { id } = await params;
 
@@ -59,13 +51,13 @@ export async function POST(
       },
     });
 
-    if (!lead || lead.campaign.userId !== user.id) {
+    if (!lead || (auth.ctx.role !== 'ADMIN' && lead.campaign.userId !== auth.ctx.id)) {
       return NextResponse.json({ error: 'Lead not found or access denied' }, { status: 404 });
     }
 
     const business = lead.business;
     const outreachMessage = cleanOutreachMessage(body.customMessage || lead.suggestedMessage);
-    const escapedBusinessName = escapeHtml(business.name || 'there');
+    const displayBusinessName = (business.name || 'there').trim();
     let whatsappQueued = false;
     let whatsappQueueId: string | null = null;
     let whatsappQueueError: string | null = null;
@@ -137,9 +129,14 @@ export async function POST(
                 whatsappQueueError =
                   'No APPROVED Meta message template synced for this WhatsApp account.';
               } else {
-                const bodyVariables = Array.isArray(body.bodyVariables)
+                const rawCandidates = Array.isArray(body.bodyVariables)
                   ? body.bodyVariables.slice(0, 10).map((v: unknown) => String(v ?? '').slice(0, 500))
-                  : [business.name || 'Team', outreachMessage.slice(0, 900)];
+                  : [displayBusinessName, outreachMessage.slice(0, 900)];
+                const bodyVariables = alignTemplateBodyVariables(
+                  template.bodyText,
+                  rawCandidates,
+                  displayBusinessName
+                );
                 const idempotencyKey = `lead_b2b:${workspace.id}:${lead.id}:${template.id}`;
 
                 const queued = await prisma.outboundMessage.upsert({
@@ -183,9 +180,13 @@ export async function POST(
     let contactUrl = null;
 
     if (business.phone) {
-      const cleanPhone = business.phone.replace(/\D/g, '');
-      if (cleanPhone.length >= 7) {
-        whatsappUrl = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(outreachMessage)}`;
+      const normalized = tryNormalizePhoneToE164(
+        business.phone,
+        lead.campaign.workspace?.countryCode || lead.campaign.targetCountry || 'ZW'
+      );
+      const waDigits = normalized ? normalized.replace(/^\+/, '') : business.phone.replace(/\D/g, '');
+      if (waDigits.length >= 7) {
+        whatsappUrl = `https://wa.me/${waDigits}?text=${encodeURIComponent(outreachMessage)}`;
       }
     }
 
@@ -226,7 +227,7 @@ export async function POST(
       mailtoUrl,
       contactUrl,
       status,
-      businessName: escapedBusinessName,
+      businessName: displayBusinessName,
     });
   } catch (error) {
     console.error('API Error:', error);

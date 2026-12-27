@@ -404,6 +404,59 @@ export function parseMetaErrorResponse(body: unknown, fallbackStatus: number): {
 }
 
 /**
+ * Counts the highest positional Meta template placeholder (`{{1}}`, `{{2}}`, ...)
+ * present in a template body. Returns 0 when the template has no body placeholders.
+ */
+export function countTemplateBodyPlaceholders(bodyText: string | null | undefined): number {
+    if (typeof bodyText !== 'string' || !bodyText) return 0;
+    const matches = bodyText.matchAll(/\{\{(\d+)\}\}/g);
+    let maxIdx = 0;
+    for (const m of matches) {
+        const idx = Number.parseInt(m[1] ?? '0', 10);
+        if (Number.isSafeInteger(idx) && idx > maxIdx && idx <= 20) {
+            maxIdx = idx;
+        }
+    }
+    return maxIdx;
+}
+
+/**
+ * Sanitizes a single Meta WhatsApp template text parameter:
+ * Meta rejects empty parameters, newlines/tabs, and >3 consecutive spaces (#131008 / #132018).
+ */
+export function sanitizeMetaTemplateParam(value: unknown, fallback = 'Guest', maxLength = 500): string {
+    const raw = typeof value === 'string' || typeof value === 'number' ? String(value) : '';
+    const cleaned = raw
+        .replace(/[\r\n\t]+/g, ' ')
+        .replace(/\s{2,}/g, ' ')
+        .trim()
+        .slice(0, maxLength);
+    if (cleaned) return cleaned;
+    return fallback.replace(/\s+/g, ' ').trim().slice(0, maxLength) || '-';
+}
+
+/**
+ * Aligns candidate body variables to the exact placeholder count required by `bodyText`
+ * so Meta Graph API never rejects a send with #132000 (parameter count mismatch).
+ */
+export function alignTemplateBodyVariables(
+    bodyText: string | null | undefined,
+    candidates: readonly string[] | undefined,
+    fallback = 'Guest'
+): string[] {
+    const expected = countTemplateBodyPlaceholders(bodyText);
+    if (expected === 0) return [];
+
+    const source = Array.isArray(candidates) ? candidates : [];
+    const aligned: string[] = [];
+    for (let i = 0; i < expected; i++) {
+        const raw = source[i] ?? source[source.length - 1] ?? fallback;
+        aligned.push(sanitizeMetaTemplateParam(raw, fallback));
+    }
+    return aligned;
+}
+
+/**
  * Builds the `components` array for a Meta WhatsApp template send payload.
  */
 export function buildTemplateComponents(params: {
@@ -421,14 +474,20 @@ export function buildTemplateComponents(params: {
     } else if (params.headerVariables && params.headerVariables.length > 0) {
         components.push({
             type: 'header',
-            parameters: params.headerVariables.map((text) => ({ type: 'text', text: String(text) })),
+            parameters: params.headerVariables.map((text) => ({
+                type: 'text',
+                text: sanitizeMetaTemplateParam(text, '-'),
+            })),
         });
     }
 
     if (params.bodyVariables && params.bodyVariables.length > 0) {
         components.push({
             type: 'body',
-            parameters: params.bodyVariables.map((text) => ({ type: 'text', text: String(text) })),
+            parameters: params.bodyVariables.map((text) => ({
+                type: 'text',
+                text: sanitizeMetaTemplateParam(text, '-'),
+            })),
         });
     }
 

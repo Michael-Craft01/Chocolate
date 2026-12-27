@@ -12,7 +12,7 @@ const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
  * Protected against MIME sniffing and active content execution via strict headers.
  */
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ sha256: string }> }
 ) {
   const { sha256: rawHash } = await params;
@@ -22,7 +22,35 @@ export async function GET(
     return NextResponse.json({ error: 'Invalid media identifier' }, { status: 400 });
   }
 
+  const etag = `"${sha256}"`;
+  const ifNoneMatch = req.headers.get('if-none-match');
+  const matchesEtag =
+    typeof ifNoneMatch === 'string' &&
+    ifNoneMatch
+      .split(',')
+      .map((tag) => tag.trim().replace(/^W\//, ''))
+      .some((tag) => tag === etag || tag === '*');
+
   try {
+    if (matchesEtag) {
+      // Lightweight existence check without transferring the BYTEA payload from Postgres.
+      const exists = await prisma.venueMedia.findUnique({
+        where: { sha256 },
+        select: { mimeType: true },
+      });
+      if (!exists || !ALLOWED_MIME_TYPES.has(exists.mimeType)) {
+        return NextResponse.json({ error: 'Media not found' }, { status: 404 });
+      }
+      return new NextResponse(null, {
+        status: 304,
+        headers: {
+          ETag: etag,
+          'Cache-Control': 'public, max-age=31536000, immutable',
+          'X-Content-Type-Options': 'nosniff',
+        },
+      });
+    }
+
     const record = await prisma.venueMedia.findUnique({
       where: { sha256 },
       select: { mimeType: true, data: true },
@@ -36,6 +64,7 @@ export async function GET(
       status: 200,
       headers: {
         'Content-Type': record.mimeType,
+        ETag: etag,
         'Cache-Control': 'public, max-age=31536000, immutable',
         'X-Content-Type-Options': 'nosniff',
         'Content-Security-Policy': "default-src 'none'",

@@ -2,6 +2,7 @@ import prisma from '@/lib/prisma';
 import { decryptSecret, loadTokenKeyring, type TokenKeyring } from './crypto';
 import { formatPhoneForMeta, maskPhoneForLog, normalizePhoneToE164 } from './phone';
 import {
+  alignTemplateBodyVariables,
   B2C_CONSENT_REQUIRED_KINDS,
   buildTemplateComponents,
   buildTokenAad,
@@ -306,7 +307,7 @@ export async function sendTemplateMessage(params: {
       whatsappAccountId: account.id,
       workspaceId: account.workspaceId,
     },
-    select: { name: true, language: true, status: true },
+    select: { name: true, language: true, status: true, bodyText: true },
   });
 
   if (!template) {
@@ -318,8 +319,13 @@ export async function sendTemplateMessage(params: {
     });
   }
 
+  // Structural #132000 defense: align variables to exact {{n}} count in template body when bodyText is known.
+  const alignedBodyVariables = template.bodyText
+    ? alignTemplateBodyVariables(template.bodyText, params.bodyVariables)
+    : params.bodyVariables;
+
   const components = buildTemplateComponents({
-    bodyVariables: params.bodyVariables,
+    bodyVariables: alignedBodyVariables,
     headerVariables: params.headerVariables,
     headerImageUrl: params.headerImageUrl,
   });

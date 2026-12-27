@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+    alignTemplateBodyVariables,
     buildTokenAad,
     buildTemplateComponents,
     computeLocalDayStartUtc,
+    countTemplateBodyPlaceholders,
     extractInboundMessageText,
     isOptOutKeyword,
     isRetryableMetaError,
@@ -13,6 +15,7 @@ import {
     parseMetaErrorResponse,
     parseMetaWebhookPayload,
     redactWhatsAppAccount,
+    sanitizeMetaTemplateParam,
     shouldAdvanceOutboundStatus,
     shouldRestrictAccountOnMetaError,
 } from '../whatsappHelpers';
@@ -272,4 +275,32 @@ test('parseMetaWebhookPayload extracts contact profile name when present', () =>
 
     assert.equal(parsed.inboundMessages.length, 1);
     assert.equal(parsed.inboundMessages[0]?.contactName, 'Rudo Moyo');
+});
+
+test('countTemplateBodyPlaceholders and alignTemplateBodyVariables prevent Meta #132000 mismatches', () => {
+    assert.equal(countTemplateBodyPlaceholders('Static welcome message with no placeholders'), 0);
+    assert.equal(countTemplateBodyPlaceholders('Hi {{1}}, your code is {{2}}!'), 2);
+    assert.equal(countTemplateBodyPlaceholders('Hi {{1}}, enjoy {{3}} using {{2}}'), 3);
+    assert.equal(countTemplateBodyPlaceholders(null), 0);
+
+    // 0 placeholders -> always returns empty array even if caller passes 3 candidates
+    assert.deepEqual(
+        alignTemplateBodyVariables('Static message', ['Rudo', 'PAB-1234', 'Free Dessert']),
+        []
+    );
+
+    // 2 placeholders with 3 candidates -> trims to 2 and strips newlines/tabs/multi-spaces
+    assert.deepEqual(
+        alignTemplateBodyVariables('Hi {{1}}, code {{2}}', ['Rudo\nMoyo', 'PAB-7K2M    VIP', 'Ignored']),
+        ['Rudo Moyo', 'PAB-7K2M VIP']
+    );
+
+    // 3 placeholders with 1 candidate -> pads safely with non-empty values
+    assert.deepEqual(
+        alignTemplateBodyVariables('Hi {{1}}, {{2}} - {{3}}', ['Rudo'], 'Guest'),
+        ['Rudo', 'Rudo', 'Rudo']
+    );
+
+    // Empty / whitespace param falls back safely (prevents Meta #131008)
+    assert.equal(sanitizeMetaTemplateParam('   \n\t  ', 'VIP Guest'), 'VIP Guest');
 });
