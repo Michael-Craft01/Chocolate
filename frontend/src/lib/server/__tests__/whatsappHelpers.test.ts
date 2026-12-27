@@ -241,3 +241,35 @@ test('redactWhatsAppAccount strips encryptedAccessToken completely', () => {
     assert.equal(redacted.hasAccessToken, true);
     assert.equal(redacted.displayPhoneNumber, '+263771234567');
 });
+
+test('parseMetaWebhookPayload extracts contact profile name when present', () => {
+    const parsed = parseMetaWebhookPayload({
+        object: 'whatsapp_business_account',
+        entry: [
+            {
+                id: 'waba_1',
+                changes: [
+                    {
+                        field: 'messages',
+                        value: {
+                            metadata: { phone_number_id: 'pn_1' },
+                            contacts: [{ wa_id: '263771234567', profile: { name: 'Rudo Moyo' } }],
+                            messages: [
+                                {
+                                    id: 'wamid_1',
+                                    from: '263771234567',
+                                    type: 'text',
+                                    timestamp: '1700000000',
+                                    text: { body: 'Hi, is Friday available?' },
+                                },
+                            ],
+                        },
+                    },
+                ],
+            },
+        ],
+    });
+
+    assert.equal(parsed.inboundMessages.length, 1);
+    assert.equal(parsed.inboundMessages[0]?.contactName, 'Rudo Moyo');
+});

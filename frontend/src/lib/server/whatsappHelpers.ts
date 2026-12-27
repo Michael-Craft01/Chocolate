@@ -151,6 +151,7 @@ export interface WebhookInboundEvent {
     wabaId: string;
     metaMessageId: string;
     fromRaw: string;
+    contactName?: string;
     messageType: string;
     bodyText: string | null;
     receivedAt: Date;
@@ -281,6 +282,19 @@ export function parseMetaWebhookPayload(payload: unknown): ParsedMetaWebhook {
                 });
             }
 
+            const contactNames = new Map<string, string>();
+            const contacts = Array.isArray(value.contacts) ? value.contacts : [];
+            for (const rawContact of contacts) {
+                if (!rawContact || typeof rawContact !== 'object') continue;
+                const c = rawContact as Record<string, unknown>;
+                const waId = typeof c.wa_id === 'string' ? c.wa_id.trim() : '';
+                const profile = c.profile && typeof c.profile === 'object' ? (c.profile as Record<string, unknown>) : null;
+                const name = typeof profile?.name === 'string' ? profile.name.trim().slice(0, 120) : '';
+                if (waId && name) {
+                    contactNames.set(waId, name);
+                }
+            }
+
             const messages = Array.isArray(value.messages) ? value.messages : [];
             for (const rawMsg of messages) {
                 if (!rawMsg || typeof rawMsg !== 'object') continue;
@@ -294,6 +308,7 @@ export function parseMetaWebhookPayload(payload: unknown): ParsedMetaWebhook {
                     wabaId,
                     metaMessageId,
                     fromRaw,
+                    contactName: contactNames.get(fromRaw),
                     messageType: typeof msg.type === 'string' ? msg.type : 'unknown',
                     bodyText: extractInboundMessageText(msg),
                     receivedAt: parseUnixTimestamp(msg.timestamp),

@@ -3,6 +3,7 @@ import prisma from '@/lib/prisma';
 import { timingSafeEqualString, verifyMetaWebhookSignature } from '@/lib/server/crypto';
 import { getPrismaErrorCode } from '@/lib/server/http';
 import { maskPhoneForLog, tryNormalizePhoneToE164 } from '@/lib/server/phone';
+import { processInboundPipelineMessage } from '@/lib/server/pipelineAgentService';
 import {
   isOptOutKeyword,
   parseMetaWebhookPayload,
@@ -130,8 +131,9 @@ async function handleInboundEvent(event: WebhookInboundEvent): Promise<void> {
     }),
   ]);
 
+  let createdInboundId: string | null = null;
   try {
-    await prisma.inboundMessage.create({
+    const createdInbound = await prisma.inboundMessage.create({
       data: {
         workspaceId: account.workspaceId,
         whatsappAccountId: account.id,
@@ -145,7 +147,9 @@ async function handleInboundEvent(event: WebhookInboundEvent): Promise<void> {
         rawPayload: event.rawPayload as object,
         receivedAt: event.receivedAt,
       },
+      select: { id: true },
     });
+    createdInboundId = createdInbound.id;
   } catch (err: unknown) {
     if (getPrismaErrorCode(err) === 'P2002') {
       return;
@@ -212,6 +216,32 @@ async function handleInboundEvent(event: WebhookInboundEvent): Promise<void> {
         phone: maskPhoneForLog(fromPhoneE164),
       })
     );
+  }
+
+  if (createdInboundId) {
+    try {
+      await processInboundPipelineMessage({
+        workspaceId: account.workspaceId,
+        whatsappAccountId: account.id,
+        inboundMessageId: createdInboundId,
+        fromPhoneE164,
+        contactName: event.contactName,
+        subscriberId: subscriber?.id ?? null,
+        leadId: matchingLead?.id ?? null,
+        bodyText: event.bodyText,
+        isOptOut: optOut,
+        receivedAt: event.receivedAt,
+      });
+    } catch (err) {
+      console.error(
+        JSON.stringify({
+          event: 'pipeline.inbound_processing_failed',
+          workspaceId: account.workspaceId,
+          inboundMessageId: createdInboundId,
+          error: err instanceof Error ? err.message.slice(0, 250) : String(err),
+        })
+      );
+    }
   }
 }
 

@@ -203,6 +203,7 @@ model Lead {
   sweepId          String?
   outboundMessages OutboundMessage[]
   inboundMessages  InboundMessage[]
+  conversations    SalesConversation[]
   createdAt        DateTime    @default(now())
 
   @@unique([campaignId, businessId])
@@ -326,6 +327,10 @@ model ClientWorkspace {
   suppressionEntries SuppressionEntry[]
   auditLogs          AuditLog[]
   media              VenueMedia[]
+  pipelineTemplates  SalesPipelineTemplate[]
+  conversations      SalesConversation[]
+  conversationFlags  ConversationFlag[]
+  draftReplies       ConversationDraftReply[]
   createdAt          DateTime          @default(now())
   updatedAt          DateTime          @updatedAt
 
@@ -383,6 +388,7 @@ model WhatsAppAccount {
   broadcasts           Broadcast[]
   outboundMessages     OutboundMessage[]
   inboundMessages      InboundMessage[]
+  conversations        SalesConversation[]
   createdAt            DateTime               @default(now())
   updatedAt            DateTime               @updatedAt
 
@@ -441,6 +447,7 @@ model Subscriber {
   vouchers           Voucher[]
   outboundMessages   OutboundMessage[]
   inboundMessages    InboundMessage[]
+  conversations      SalesConversation[]
   createdAt          DateTime          @default(now())
   updatedAt          DateTime          @updatedAt
 
@@ -593,6 +600,8 @@ model OutboundMessage {
   broadcast         Broadcast?            @relation(fields: [broadcastId], references: [id], onDelete: SetNull)
   templateId        String?
   template          MessageTemplate?      @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  conversationId    String?
+  conversation      SalesConversation?    @relation(fields: [conversationId], references: [id], onDelete: SetNull)
   recipientPhoneE164 String
   channel           MessageChannel        @default(WHATSAPP_CLOUD_API)
   messageKind       MessageKind
@@ -619,6 +628,7 @@ model OutboundMessage {
   @@index([leadId])
   @@index([subscriberId])
   @@index([broadcastId])
+  @@index([conversationId, createdAt])
 }
 
 model InboundMessage {
@@ -631,6 +641,8 @@ model InboundMessage {
   subscriber        Subscriber?     @relation(fields: [subscriberId], references: [id], onDelete: SetNull)
   leadId            String?
   lead              Lead?           @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  conversationId    String?
+  conversation      SalesConversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
   fromPhoneE164     String
   metaMessageId     String          @unique
   messageType       String          @default("text")
@@ -638,9 +650,12 @@ model InboundMessage {
   isOptOutKeyword   Boolean         @default(false)
   rawPayload        Json
   receivedAt        DateTime
+  flags             ConversationFlag[]
+  draftReplies      ConversationDraftReply[]
   createdAt         DateTime        @default(now())
 
   @@index([workspaceId, fromPhoneE164, receivedAt])
+  @@index([conversationId, receivedAt])
 }
 
 enum SuppressionReason {
@@ -693,4 +708,182 @@ model VenueMedia {
   createdAt   DateTime        @default(now())
 
   @@index([workspaceId, createdAt])
+}
+
+// =============================================================================
+// HyprLead v2: Sales Pipeline, Custom Template Replies & Client Flagging
+// =============================================================================
+
+enum PipelineAudienceTrack {
+  B2B_BUSINESS
+  VIP_NFC_DINER
+}
+
+enum PipelineStage {
+  NEW_INBOUND
+  ENGAGED
+  QUALIFYING
+  PROPOSAL_SENT
+  BOOKING_INTENT
+  WON
+  LOST
+  HUMAN_HANDOFF
+  OPTED_OUT
+}
+
+enum ConversationReplyMode {
+  DRAFT_ONLY
+  AUTO_SEND_UNFLAGGED
+  MANUAL_ONLY
+}
+
+enum ConversationStatus {
+  OPEN
+  NEEDS_ATTENTION
+  WAITING_CLIENT
+  RESOLVED
+  ARCHIVED
+}
+
+enum FlagSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum FlagStatus {
+  OPEN
+  ACKNOWLEDGED
+  RESOLVED
+  DISMISSED
+}
+
+enum DraftReplyStatus {
+  PENDING_APPROVAL
+  SENT
+  DISMISSED
+  FAILED
+  EXPIRED
+}
+
+model SalesPipelineTemplate {
+  id                       String                   @id @default(cuid())
+  workspaceId              String
+  workspace                ClientWorkspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  audienceTrack            PipelineAudienceTrack    @default(B2B_BUSINESS)
+  name                     String                   @default("Default Sales Pipeline")
+  isActive                 Boolean                  @default(true)
+  ignoreUnknownSenders     Boolean                  @default(true)
+  endEmoji                 String                   @default("🔥")
+  replyMode                ConversationReplyMode    @default(DRAFT_ONLY)
+  systemInstructions       String                   @db.Text
+  templateBody             String                   @db.Text
+  stageDefinitions         Json
+  flagRules                Json
+  maxAutoRepliesPerThread  Int                      @default(3)
+  autoReplyCooldownSeconds Int                      @default(15)
+  alertWebhookUrl          String?
+  alertWhatsAppPhoneE164   String?
+  draftReplies             ConversationDraftReply[]
+  createdAt                DateTime                 @default(now())
+  updatedAt                DateTime                 @updatedAt
+
+  @@unique([workspaceId, audienceTrack])
+  @@index([workspaceId, isActive])
+}
+
+model SalesConversation {
+  id                     String                   @id @default(cuid())
+  workspaceId            String
+  workspace              ClientWorkspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  audienceTrack          PipelineAudienceTrack    @default(B2B_BUSINESS)
+  campaignId             String?
+  whatsappAccountId      String?
+  whatsappAccount        WhatsAppAccount?         @relation(fields: [whatsappAccountId], references: [id], onDelete: SetNull)
+  subscriberId           String?
+  subscriber             Subscriber?              @relation(fields: [subscriberId], references: [id], onDelete: SetNull)
+  leadId                 String?
+  lead                   Lead?                    @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  contactPhoneE164       String
+  contactName            String?
+  contactType            String                   @default("UNKNOWN")
+  stage                  PipelineStage            @default(NEW_INBOUND)
+  status                 ConversationStatus       @default(OPEN)
+  automationPaused       Boolean                  @default(false)
+  automationPausedReason String?
+  autoReplyCount         Int                      @default(0)
+  unreadCount            Int                      @default(0)
+  openFlagCount          Int                      @default(0)
+  highestFlagSeverity    FlagSeverity?
+  lastMessagePreview     String?
+  lastInboundAt          DateTime?
+  lastOutboundAt         DateTime?
+  lastAutoReplyAt        DateTime?
+  notes                  String?                  @db.Text
+  flags                  ConversationFlag[]
+  draftReplies           ConversationDraftReply[]
+  inboundMessages        InboundMessage[]
+  outboundMessages       OutboundMessage[]
+  createdAt              DateTime                 @default(now())
+  updatedAt              DateTime                 @updatedAt
+
+  @@unique([workspaceId, contactPhoneE164])
+  @@index([workspaceId, audienceTrack, updatedAt])
+  @@index([workspaceId, status, updatedAt])
+  @@index([workspaceId, stage, updatedAt])
+  @@index([workspaceId, openFlagCount, updatedAt])
+}
+
+model ConversationFlag {
+  id               String            @id @default(cuid())
+  workspaceId      String
+  workspace        ClientWorkspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  conversationId   String
+  conversation     SalesConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  inboundMessageId String?
+  inboundMessage   InboundMessage?   @relation(fields: [inboundMessageId], references: [id], onDelete: SetNull)
+  code             String
+  label            String
+  severity         FlagSeverity      @default(MEDIUM)
+  status           FlagStatus        @default(OPEN)
+  source           String            @default("HYBRID")
+  confidence       Float?
+  reason           String            @db.Text
+  evidenceQuote    String?           @db.Text
+  pausedAutomation Boolean           @default(false)
+  resolvedByUserId String?
+  resolvedAt       DateTime?
+  resolutionNote   String?           @db.Text
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  @@index([workspaceId, status, severity, createdAt])
+  @@index([conversationId, status])
+}
+
+model ConversationDraftReply {
+  id                    String                 @id @default(cuid())
+  workspaceId           String
+  workspace             ClientWorkspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  conversationId        String
+  conversation          SalesConversation      @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  inboundMessageId      String?
+  inboundMessage        InboundMessage?        @relation(fields: [inboundMessageId], references: [id], onDelete: SetNull)
+  templateId            String?
+  template              SalesPipelineTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  suggestedStage        PipelineStage?
+  bodyText              String                 @db.Text
+  status                DraftReplyStatus       @default(PENDING_APPROVAL)
+  generationSource      String                 @default("TEMPLATE_AI")
+  autoSent              Boolean                @default(false)
+  sentOutboundMessageId String?
+  approvedByUserId      String?
+  approvedAt            DateTime?
+  errorMessage          String?                @db.Text
+  createdAt             DateTime               @default(now())
+  updatedAt             DateTime               @updatedAt
+
+  @@index([conversationId, status, createdAt])
+  @@index([workspaceId, status, createdAt])
 }
