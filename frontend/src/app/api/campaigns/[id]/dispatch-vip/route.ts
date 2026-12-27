@@ -1,18 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
+import {
+  buildDishHook,
+  renderVipCampaignMessage,
+  splitCampaignOfferCopy,
+} from '@/lib/campaignMessages';
 import { requireAuth } from '@/lib/server/auth';
 import { readJsonObject } from '@/lib/server/http';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-
-function buildDishHook(dishes: string[]): string {
-  const clean = dishes.map((d) => d.trim()).filter(Boolean).slice(0, 3);
-  if (clean.length === 0) return 'Because you are part of our VIP Club';
-  if (clean.length === 1) return `Since you enjoy ${clean[0]}`;
-  if (clean.length === 2) return `Since you enjoy ${clean[0]} & ${clean[1]}`;
-  return `Since you enjoy ${clean[0]}, ${clean[1]} & ${clean[2]}`;
-}
 
 /**
  * Queues personalized WhatsApp VIP outreach messages for all opted-in, non-suppressed
@@ -137,6 +134,9 @@ export async function POST(
       scheduledAt: Date;
     }> = [];
 
+    const { b2bOffer, vipMessage } = splitCampaignOfferCopy(campaign.productDescription);
+    const effectiveVipCopy = vipMessage || b2bOffer;
+
     for (const subscriber of subscribers) {
       if (suppressedPhones.has(subscriber.phoneE164)) {
         skippedSuppressedCount++;
@@ -151,10 +151,13 @@ export async function POST(
 
       const greetingName = subscriber.firstName || subscriber.fullName || 'there';
       const dishHook = buildDishHook(subscriber.favoriteDishes);
-      const offerSummary = campaign.productDescription
-        ? `${campaign.productName} — ${campaign.productDescription.slice(0, 180)}`
-        : campaign.productName;
-      const bodyText = `Hi ${greetingName}, ${campaign.companyName} here! ${dishHook}, we wanted to share: ${offerSummary}. Reply STOP anytime to opt out.`;
+      const bodyText = renderVipCampaignMessage({
+        guestName: greetingName,
+        venueName: campaign.companyName,
+        favoriteDishes: subscriber.favoriteDishes,
+        vipMessage: effectiveVipCopy,
+        fallbackOfferTitle: campaign.productName,
+      });
 
       const canQueue = Boolean(vipAccount && template);
       if (canQueue) queuedCount++;
@@ -171,7 +174,11 @@ export async function POST(
         messageKind: 'VIP_BROADCAST',
         bodyText,
         templateParams: {
-          bodyVariables: [greetingName, dishHook, campaign.productName],
+          bodyVariables: [
+            greetingName,
+            dishHook || 'As one of our VIP Club guests',
+            effectiveVipCopy.slice(0, 180) || campaign.productName,
+          ],
         },
         status: canQueue ? 'QUEUED' : 'PENDING_APPROVAL',
         idempotencyKey,

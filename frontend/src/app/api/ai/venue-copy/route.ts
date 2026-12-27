@@ -12,7 +12,8 @@ type CopyKind =
   | 'dish_description'
   | 'event_description'
   | 'perk_description'
-  | 'campaign_offer';
+  | 'campaign_offer'
+  | 'vip_campaign_message';
 
 const ALLOWED_KINDS = new Set<CopyKind>([
   'tagline',
@@ -20,6 +21,7 @@ const ALLOWED_KINDS = new Set<CopyKind>([
   'event_description',
   'perk_description',
   'campaign_offer',
+  'vip_campaign_message',
 ]);
 
 const ALLOWED_AUDIENCES = new Set(['DISCOVERY_ONLY', 'VIP_ONLY', 'BOTH']);
@@ -104,8 +106,13 @@ function buildInstruction(input: {
       return `${ctx.join('\n')}\n\nWrite ONE punchy promo description for this venue event or special (1 to 2 short sentences, max 200 characters). Plain text only, no quotes, no emojis, no markdown.`;
     case 'perk_description':
       return `${ctx.join('\n')}\n\nWrite ONE short, inviting description for joining the venue's VIP Club to claim this perk (max 160 characters). Plain text only, no quotes, no emojis, no markdown.`;
+    case 'vip_campaign_message':
+      return `${ctx.join('\n')}\n\nWrite ONE warm, friendly WhatsApp return invite to a known past VIP diner (max 320 characters). Start with "Hi {{name}},", welcome them back to ${input.venueName} with the details from the title/draft (e.g. what is happening today or this week), and close warmly like "Hope to see you!". Plain text only, no quotes, no markdown, no hashtags, no emojis, no corporate jargon, and no URLs or links.`;
     case 'campaign_offer':
-      return `${ctx.join('\n')}\n\nWrite a sharp, persuasive 2 to 3 sentence WhatsApp outreach offer (max 360 characters) for this venue incorporating the title, draft details, audience, and tone. Plain text only, no quotes, no markdown, no hashtags, no emojis, and do NOT invent or include any URLs or links.`;
+      if (input.audience === 'VIP_ONLY') {
+        return `${ctx.join('\n')}\n\nWrite ONE warm, friendly WhatsApp return invite to a known past VIP diner (max 320 characters). Start with "Hi {{name}},", welcome them back to ${input.venueName} with the details from the title/draft (e.g. what is happening today or this week), and close warmly like "Hope to see you!". Plain text only, no quotes, no markdown, no hashtags, no emojis, no corporate jargon, and no URLs or links.`;
+      }
+      return `${ctx.join('\n')}\n\nWrite a sharp, professional cold B2B WhatsApp invitation (2 to 3 short sentences, max 360 characters) pitched to nearby corporate teams, offices, or groups for ${input.venueName} using the title, draft details, and tone. Plain text only, no quotes, no markdown, no hashtags, no emojis, and do NOT invent or include any URLs or links.`;
   }
 }
 
@@ -146,9 +153,10 @@ export async function POST(req: NextRequest) {
     typeof body.sectionTitle === 'string' ? body.sectionTitle.trim().slice(0, 80) : undefined;
   const dateLabel =
     typeof body.dateLabel === 'string' ? body.dateLabel.trim().slice(0, 80) : undefined;
+  const isLongCopy = kind === 'campaign_offer' || kind === 'vip_campaign_message';
   const draft =
     typeof body.draft === 'string'
-      ? body.draft.trim().slice(0, kind === 'campaign_offer' ? 1000 : 300)
+      ? body.draft.trim().slice(0, isLongCopy ? 1000 : 300)
       : undefined;
   const rawAudience = typeof body.audience === 'string' ? body.audience.trim().toUpperCase() : '';
   const audience = ALLOWED_AUDIENCES.has(rawAudience) ? rawAudience : undefined;
@@ -229,7 +237,7 @@ export async function POST(req: NextRequest) {
 
       const text = cleanPlainText(
         response.choices[0]?.message?.content ?? '',
-        kind === 'campaign_offer' ? 500 : 300
+        isLongCopy ? 500 : 300
       );
       if (text) {
         return NextResponse.json({ text, model });

@@ -16,11 +16,17 @@ import { toast } from "sonner";
 import { sameOriginJson } from "@/lib/api";
 import {
   CAMPAIGN_PLAYBOOKS,
+  extractFeaturedDishNames,
   hydrateCampaignFromWorkspace,
   type PlaybookAudience,
   type PlaybookBusinessSize,
   type PlaybookTone,
 } from "@/lib/playbooks";
+import {
+  composeCampaignOfferCopy,
+  renderVipCampaignMessage,
+  splitCampaignOfferCopy,
+} from "@/lib/campaignMessages";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -95,6 +101,7 @@ function NewCampaignLauncher() {
   const [audienceOverride, setAudienceOverride] = useState<PlaybookAudience | null>(null);
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [aiWriting, setAiWriting] = useState(false);
+  const [aiWritingVip, setAiWritingVip] = useState(false);
 
   const [selectedDetail, setSelectedDetail] = useState<WorkspaceDetailForHydration | null>(null);
   const [selectedMicrosite, setSelectedMicrosite] = useState<MicrositeResponse["microsite"] | null>(
@@ -107,6 +114,7 @@ function NewCampaignLauncher() {
   const [customIndustries, setCustomIndustries] = useState("");
   const [customProductName, setCustomProductName] = useState("");
   const [customProductDescription, setCustomProductDescription] = useState("");
+  const [customVipMessage, setCustomVipMessage] = useState("");
   const [customPainPoints, setCustomPainPoints] = useState("");
   const [customSenderName, setCustomSenderName] = useState("");
   const [customSenderRole, setCustomSenderRole] = useState("");
@@ -212,8 +220,18 @@ function NewCampaignLauncher() {
           ? { industries: customIndustries.split(",").map((s) => s.trim()).filter(Boolean) }
           : {}),
         ...(customProductName.trim() ? { productName: customProductName.trim() } : {}),
-        ...(customProductDescription.trim()
-          ? { productDescription: customProductDescription.trim() }
+        ...(composeCampaignOfferCopy({
+          audienceSource: effectiveAudience,
+          b2bOffer: customProductDescription,
+          vipMessage: customVipMessage,
+        })
+          ? {
+              productDescription: composeCampaignOfferCopy({
+                audienceSource: effectiveAudience,
+                b2bOffer: customProductDescription,
+                vipMessage: customVipMessage,
+              }),
+            }
           : {}),
         ...(customPainPoints.trim() ? { targetPainPoints: customPainPoints.trim() } : {}),
         ...(customSenderName.trim() ? { senderName: customSenderName.trim() } : {}),
@@ -235,12 +253,40 @@ function NewCampaignLauncher() {
     customIndustries,
     customProductName,
     customProductDescription,
+    customVipMessage,
     customPainPoints,
     customSenderName,
     customSenderRole,
     customTone,
     customSize,
     customCtaLink,
+  ]);
+
+  const sampleVipPreview = useMemo(() => {
+    if (bulkMode || !selectedSummaryRow || effectiveAudience === "DISCOVERY_ONLY") return "";
+    const venueName = selectedDetail?.name || selectedSummaryRow.name;
+    const featured = extractFeaturedDishNames(selectedMicrosite?.menuSections, 1);
+    const hydratedSplit = splitCampaignOfferCopy(previewPayload?.productDescription);
+    const effectiveVipDraft =
+      customVipMessage.trim() || hydratedSplit.vipMessage || hydratedSplit.b2bOffer;
+
+    return renderVipCampaignMessage({
+      guestName: "Michael",
+      venueName,
+      favoriteDishes: featured,
+      vipMessage: effectiveVipDraft,
+      fallbackOfferTitle: customProductName.trim() || previewPayload?.productName,
+      includeOptOut: false,
+    });
+  }, [
+    bulkMode,
+    selectedSummaryRow,
+    selectedDetail,
+    selectedMicrosite,
+    effectiveAudience,
+    customVipMessage,
+    customProductName,
+    previewPayload,
   ]);
 
   const toggleBulkId = (id: string) => {
@@ -269,9 +315,21 @@ function NewCampaignLauncher() {
         primaryQrUrl: null,
         microsite: selectedMicrosite,
       });
-      setCustomProductDescription(hydrated.productDescription);
+      if (preset.defaultAudience === "VIP_ONLY") {
+        setCustomVipMessage(hydrated.productDescription);
+        setCustomProductDescription("");
+      } else if (preset.defaultAudience === "BOTH") {
+        setCustomProductDescription(hydrated.productDescription);
+        setCustomVipMessage(
+          `Hi {{name}}, ${selectedDetail?.name || selectedSummaryRow.name} has ${preset.defaultProductName.toLowerCase()} on now. Hope to see you!`
+        );
+      } else {
+        setCustomProductDescription(hydrated.productDescription);
+        setCustomVipMessage("");
+      }
     } else {
       setCustomProductDescription("");
+      setCustomVipMessage("");
     }
     setTemplatesOpen(false);
   };
@@ -289,7 +347,7 @@ function NewCampaignLauncher() {
     const title = customProductName.trim() || customName.trim();
     const draft = customProductDescription.trim();
     if (!title && !draft) {
-      toast.error("Enter an offer title or rough details first.");
+      toast.error("Enter a B2B offer title or rough details first.");
       return;
     }
 
@@ -302,13 +360,13 @@ function NewCampaignLauncher() {
           venueName,
           title: title || undefined,
           draft: draft || undefined,
-          audience: effectiveAudience,
+          audience: "DISCOVERY_ONLY",
           tone: customTone || undefined,
         }),
       });
       if (res.text) {
         setCustomProductDescription(res.text);
-        toast.success("Offer polished with AI.");
+        toast.success("B2B invite polished with AI.");
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "AI write failed.");
@@ -317,22 +375,74 @@ function NewCampaignLauncher() {
     }
   };
 
+  const handleAiWriteVipMessage = async () => {
+    const venueName = bulkMode
+      ? workspaces.find((w) => bulkSelectedIds.includes(w.id))?.name || "Our Venue"
+      : selectedDetail?.name || selectedSummaryRow?.name || "";
+
+    if (!venueName) {
+      toast.error("Select a client first so AI can tailor the VIP invite.");
+      return;
+    }
+
+    const title = customProductName.trim() || customName.trim();
+    const draft = customVipMessage.trim();
+    if (!title && !draft) {
+      toast.error("Enter what the VIP campaign is about or a rough draft first.");
+      return;
+    }
+
+    setAiWritingVip(true);
+    try {
+      const res = await sameOriginJson<{ text?: string }>("/api/ai/venue-copy", {
+        method: "POST",
+        body: JSON.stringify({
+          kind: "vip_campaign_message",
+          venueName,
+          title: title || undefined,
+          draft: draft || undefined,
+          audience: "VIP_ONLY",
+          tone: "FRIENDLY",
+        }),
+      });
+      if (res.text) {
+        setCustomVipMessage(res.text);
+        toast.success("VIP return invite polished with AI.");
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "AI write failed.");
+    } finally {
+      setAiWritingVip(false);
+    }
+  };
+
   const handleLaunch = async () => {
     const parsedLocations = customLocations.split(",").map((s) => s.trim()).filter(Boolean);
     const parsedIndustries = customIndustries.split(",").map((s) => s.trim()).filter(Boolean);
+    const composedOffer = composeCampaignOfferCopy({
+      audienceSource: effectiveAudience,
+      b2bOffer: customProductDescription,
+      vipMessage: customVipMessage,
+    });
 
     const overrides: Record<string, unknown> = {
-      ...(parsedLocations.length > 0 ? { locations: parsedLocations } : {}),
-      ...(parsedIndustries.length > 0 ? { industries: parsedIndustries } : {}),
-      ...(customProductName.trim() ? { productName: customProductName.trim() } : {}),
-      ...(customProductDescription.trim()
-        ? { productDescription: customProductDescription.trim() }
+      ...(effectiveAudience !== "VIP_ONLY" && parsedLocations.length > 0
+        ? { locations: parsedLocations }
         : {}),
-      ...(customPainPoints.trim() ? { targetPainPoints: customPainPoints.trim() } : {}),
+      ...(effectiveAudience !== "VIP_ONLY" && parsedIndustries.length > 0
+        ? { industries: parsedIndustries }
+        : {}),
+      ...(customProductName.trim() ? { productName: customProductName.trim() } : {}),
+      ...(composedOffer ? { productDescription: composedOffer } : {}),
+      ...(effectiveAudience !== "VIP_ONLY" && customPainPoints.trim()
+        ? { targetPainPoints: customPainPoints.trim() }
+        : {}),
       ...(customSenderName.trim() ? { senderName: customSenderName.trim() } : {}),
       ...(customSenderRole.trim() ? { senderRole: customSenderRole.trim() } : {}),
       ...(customTone ? { outreachTone: customTone } : {}),
-      ...(customSize ? { targetBusinessSize: customSize } : {}),
+      ...(effectiveAudience !== "VIP_ONLY" && customSize
+        ? { targetBusinessSize: customSize }
+        : {}),
     };
 
     setLaunching(true);
@@ -400,6 +510,10 @@ function NewCampaignLauncher() {
                 : "Could not auto-queue VIP subscribers yet."
             );
           }
+        } else if (effectiveAudience === "BOTH") {
+          toast.success(
+            "Dual-track campaign launched. Click Queue VIP on Campaigns to send warm invites to VIP diners."
+          );
         } else {
           toast.success("Campaign launched.");
         }
@@ -606,6 +720,14 @@ function NewCampaignLauncher() {
                 </div>
               </div>
 
+              <p className="text-xs text-muted-foreground leading-relaxed -mt-1">
+                {effectiveAudience === "VIP_ONLY"
+                  ? "Warm return invite to opted-in VIP diners we already know (personalized with their name & favourite dishes)."
+                  : effectiveAudience === "BOTH"
+                    ? "Dual-track push: B2B cold invite for new local businesses + separate warm return invite for VIP diners."
+                    : "Cold, personalized invitations to newly discovered local businesses via the B2B sales pipeline."}
+              </p>
+
               {templatesOpen && (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pb-1">
                   {CAMPAIGN_PLAYBOOKS.map((pb) => {
@@ -650,45 +772,59 @@ function NewCampaignLauncher() {
                 )}
 
                 <div className="flex flex-col gap-1.5 sm:col-span-2">
-                  <Label className="text-xs text-muted-foreground">Offer Title</Label>
+                  <Label className="text-xs text-muted-foreground">
+                    {effectiveAudience === "VIP_ONLY"
+                      ? "What's This Campaign About?"
+                      : effectiveAudience === "BOTH"
+                        ? "Campaign Offer Title"
+                        : "B2B Offer Title"}
+                  </Label>
                   <Input
                     value={customProductName}
                     onChange={(e) => setCustomProductName(e.target.value)}
-                    placeholder="e.g. Friday Grill & Platter Special"
-                    className="rounded-xl bg-background/60 shadow-none"
-                  />
-                </div>
-
-                <div className="flex flex-col gap-1.5 sm:col-span-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <Label className="text-xs text-muted-foreground">Offer / Message Details</Label>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="xs"
-                      disabled={aiWriting}
-                      onClick={handleAiWriteOffer}
-                      className="h-7 rounded-full px-3 text-[11px] shadow-none"
-                    >
-                      {aiWriting ? (
-                        <Loader2 className="h-3 w-3 animate-spin text-primary" />
-                      ) : (
-                        <Sparkles className="h-3 w-3 text-primary" />
-                      )}
-                      <span>{aiWriting ? "Writing..." : "AI Write"}</span>
-                    </Button>
-                  </div>
-                  <Textarea
-                    rows={3}
-                    value={customProductDescription}
-                    onChange={(e) => setCustomProductDescription(e.target.value)}
-                    placeholder="Write what you are offering, who it is for, and what they should do. Click AI Write to polish it."
+                    placeholder={
+                      effectiveAudience === "VIP_ONLY"
+                        ? "e.g. Live Jazz & Lamb Chops Tonight"
+                        : "e.g. Friday Grill & Platter Special"
+                    }
                     className="rounded-xl bg-background/60 shadow-none"
                   />
                 </div>
 
                 {effectiveAudience !== "VIP_ONLY" && (
                   <>
+                    <div className="flex flex-col gap-1.5 sm:col-span-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <Label className="text-xs text-muted-foreground">
+                          {effectiveAudience === "BOTH"
+                            ? "1) B2B Cold Invite (New Businesses)"
+                            : "B2B Cold Invite / Offer Details"}
+                        </Label>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="xs"
+                          disabled={aiWriting}
+                          onClick={handleAiWriteOffer}
+                          className="h-7 rounded-full px-3 text-[11px] shadow-none"
+                        >
+                          {aiWriting ? (
+                            <Loader2 className="h-3 w-3 animate-spin text-primary" />
+                          ) : (
+                            <Sparkles className="h-3 w-3 text-primary" />
+                          )}
+                          <span>{aiWriting ? "Writing..." : "AI Write"}</span>
+                        </Button>
+                      </div>
+                      <Textarea
+                        rows={3}
+                        value={customProductDescription}
+                        onChange={(e) => setCustomProductDescription(e.target.value)}
+                        placeholder="Describe what you're pitching to nearby offices, banks, hotels, or teams via the B2B sales pipeline."
+                        className="rounded-xl bg-background/60 shadow-none"
+                      />
+                    </div>
+
                     <div className="flex flex-col gap-1.5">
                       <Label className="text-xs text-muted-foreground">Locations</Label>
                       <Input
@@ -708,6 +844,40 @@ function NewCampaignLauncher() {
                       />
                     </div>
                   </>
+                )}
+
+                {effectiveAudience !== "DISCOVERY_ONLY" && (
+                  <div className="flex flex-col gap-1.5 sm:col-span-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <Label className="text-xs text-muted-foreground">
+                        {effectiveAudience === "BOTH"
+                          ? "2) VIP Warm Return Invite (Known VIP Diners)"
+                          : "VIP Return Message"}
+                      </Label>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="xs"
+                        disabled={aiWritingVip}
+                        onClick={handleAiWriteVipMessage}
+                        className="h-7 rounded-full px-3 text-[11px] shadow-none"
+                      >
+                        {aiWritingVip ? (
+                          <Loader2 className="h-3 w-3 animate-spin text-primary" />
+                        ) : (
+                          <Sparkles className="h-3 w-3 text-primary" />
+                        )}
+                        <span>{aiWritingVip ? "Writing..." : "AI Write"}</span>
+                      </Button>
+                    </div>
+                    <Textarea
+                      rows={3}
+                      value={customVipMessage}
+                      onChange={(e) => setCustomVipMessage(e.target.value)}
+                      placeholder="e.g. Hi {{name}}, come in again today at Pablo'z — we have slow-roasted lamb & live jazz tonight. Hope to see you!"
+                      className="rounded-xl bg-background/60 shadow-none"
+                    />
+                  </div>
                 )}
               </div>
             </section>
@@ -739,16 +909,18 @@ function NewCampaignLauncher() {
 
               {customizeOpen && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                  <div className="flex flex-col gap-1.5 sm:col-span-2">
-                    <Label className="text-xs text-muted-foreground">Pain Points</Label>
-                    <Textarea
-                      rows={2}
-                      value={customPainPoints}
-                      onChange={(e) => setCustomPainPoints(e.target.value)}
-                      placeholder={activePlaybook.defaultTargetPainPoints}
-                      className="rounded-xl bg-background/60 shadow-none"
-                    />
-                  </div>
+                  {effectiveAudience !== "VIP_ONLY" && (
+                    <div className="flex flex-col gap-1.5 sm:col-span-2">
+                      <Label className="text-xs text-muted-foreground">Pain Points</Label>
+                      <Textarea
+                        rows={2}
+                        value={customPainPoints}
+                        onChange={(e) => setCustomPainPoints(e.target.value)}
+                        placeholder={activePlaybook.defaultTargetPainPoints}
+                        className="rounded-xl bg-background/60 shadow-none"
+                      />
+                    </div>
+                  )}
                   <div className="flex flex-col gap-1.5">
                     <Label className="text-xs text-muted-foreground">Sender Name</Label>
                     <Input
@@ -785,28 +957,30 @@ function NewCampaignLauncher() {
                       </SelectContent>
                     </Select>
                   </div>
-                  <div className="flex flex-col gap-1.5">
-                    <Label className="text-xs text-muted-foreground">Size</Label>
-                    <Select
-                      value={customSize || "default"}
-                      onValueChange={(v) =>
-                        setCustomSize(v === "default" ? "" : (v as PlaybookBusinessSize))
-                      }
-                    >
-                      <SelectTrigger className="w-full h-9 rounded-xl bg-background/60 shadow-none">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="default">
-                          Default ({activePlaybook.defaultBusinessSize})
-                        </SelectItem>
-                        <SelectItem value="ANY">Any</SelectItem>
-                        <SelectItem value="SMALL">Small</SelectItem>
-                        <SelectItem value="MEDIUM">Medium</SelectItem>
-                        <SelectItem value="LARGE">Large</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
+                  {effectiveAudience !== "VIP_ONLY" && (
+                    <div className="flex flex-col gap-1.5">
+                      <Label className="text-xs text-muted-foreground">Size</Label>
+                      <Select
+                        value={customSize || "default"}
+                        onValueChange={(v) =>
+                          setCustomSize(v === "default" ? "" : (v as PlaybookBusinessSize))
+                        }
+                      >
+                        <SelectTrigger className="w-full h-9 rounded-xl bg-background/60 shadow-none">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="default">
+                            Default ({activePlaybook.defaultBusinessSize})
+                          </SelectItem>
+                          <SelectItem value="ANY">Any</SelectItem>
+                          <SelectItem value="SMALL">Small</SelectItem>
+                          <SelectItem value="MEDIUM">Medium</SelectItem>
+                          <SelectItem value="LARGE">Large</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
                   {!bulkMode && (
                     <div className="flex flex-col gap-1.5 sm:col-span-2">
                       <Label className="text-xs text-muted-foreground">CTA Link</Label>
@@ -866,14 +1040,34 @@ function NewCampaignLauncher() {
                     </div>
                   </>
                 )}
-                <div className="surface-subtle p-3 space-y-1">
-                  <span className="text-[10.5px] font-medium text-muted-foreground block">
-                    Offer Preview
-                  </span>
-                  <p className="text-xs text-foreground leading-relaxed line-clamp-5">
-                    {previewPayload.productDescription}
-                  </p>
-                </div>
+                {effectiveAudience !== "DISCOVERY_ONLY" && (
+                  <div className="space-y-0.5">
+                    <span className="text-[11px] text-muted-foreground block">VIP Audience</span>
+                    <p className="font-medium text-foreground tabular-nums">
+                      {selectedSummaryRow?.optedInSubscriberCount ?? 0} opted-in VIPs
+                    </p>
+                  </div>
+                )}
+                {effectiveAudience !== "VIP_ONLY" && (
+                  <div className="surface-subtle p-3 space-y-1">
+                    <span className="text-[10.5px] font-medium text-muted-foreground block">
+                      B2B Cold Invite
+                    </span>
+                    <p className="text-xs text-foreground leading-relaxed line-clamp-5">
+                      {splitCampaignOfferCopy(previewPayload.productDescription).b2bOffer}
+                    </p>
+                  </div>
+                )}
+                {effectiveAudience !== "DISCOVERY_ONLY" && sampleVipPreview && (
+                  <div className="surface-subtle p-3 space-y-1">
+                    <span className="text-[10.5px] font-medium text-muted-foreground block">
+                      Sample VIP WhatsApp Preview
+                    </span>
+                    <p className="text-xs text-foreground leading-relaxed">
+                      {sampleVipPreview}
+                    </p>
+                  </div>
+                )}
                 {customCtaLink.trim() && previewPayload.ctaLink && (
                   <div className="space-y-0.5">
                     <span className="text-[11px] text-muted-foreground block">CTA Link</span>
